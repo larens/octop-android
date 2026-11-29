@@ -79,6 +79,7 @@ fun SettingsScreen(
     onOpenAppearance: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenNotifications: () -> Unit,
+    onOpenRouterRoster: () -> Unit,
     titleRes: Int = R.string.settings_title,
     showBack: Boolean = true,
 ) {
@@ -125,6 +126,11 @@ fun SettingsScreen(
                 SettingsLink(
                     title = stringResource(R.string.settings_notification_title),
                     onClick = onOpenNotifications,
+                )
+                SettingsLink(
+                    title = stringResource(R.string.settings_router_roster_title),
+                    subtitle = stringResource(R.string.settings_router_roster_subtitle),
+                    onClick = onOpenRouterRoster,
                 )
             }
 

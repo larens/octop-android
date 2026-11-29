@@ -33,6 +33,7 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
+    <string name="assistant_settings">Assistant settings</string>
     <string name="today_title">Today</string>
     <string name="tasks_title">Tasks</string>
     <string name="tasks_header_summary">%1$d scheduled tasks, handled on your behalf</string>
@@ -76,6 +77,18 @@
     <string name="settings_on">On</string>
     <string name="settings_off">Off</string>
     <string name="settings_voice">Voice</string>
+    <string name="settings_router_roster_title">Role cards</string>
+    <string name="settings_router_roster_subtitle">Expert agents and read-only tools</string>
+    <string name="router_roster_description">Each role is bound to one expert agent. Read-only tools come from the server allowlist and take effect on the next dispatch.</string>
+    <string name="router_roster_empty">No role cards yet.</string>
+    <string name="router_roster_no_agent">Pick an assistant before managing role cards.</string>
+    <string name="router_roster_agent">Expert: %1$s</string>
+    <string name="router_roster_unbound">Not bound</string>
+    <string name="router_roster_tools">Read-only tools: %1$s</string>
+    <string name="router_roster_change_agent">Change expert</string>
+    <string name="router_roster_pick_title">Choose an expert for “%1$s”</string>
+    <string name="router_roster_pick_none">Leave unbound</string>
+    <string name="router_roster_saved">Saved</string>
     <string name="settings_voice_read_aloud">Read replies aloud</string>
     <string name="settings_voice_read_aloud_summary">Play a concise text-to-speech summary after a reply is ready.</string>
     <string name="settings_notifications">Notifications</string>
@@ -159,6 +172,7 @@
     <string name="chat_duration_seconds">%1$ds</string>
     <string name="chat_duration_minutes">%1$dm %2$ds</string>
     <string name="chat_compacted">Context compacted</string>
+    <string name="chat_compacted_memory">Memory</string>
     <string name="chat_interrupted">Output interrupted</string>
     <string name="chat_refetch_turn">Reload this turn</string>
     <string name="chat_text_expand">Show all (%1$d chars)</string>
@@ -217,7 +231,7 @@
     <string name="chat_delete_turn_title">Delete this exchange?</string>
     <string name="chat_delete_turn_message">This question and its replies will be deleted and removed from the context used by future messages.</string>
     <string name="chat_turn_deleted">This exchange was deleted.</string>
-    <string name="chat_input_hint_new">Message Octop…</string>
+    <string name="chat_input_hint_new">Message %1$s…</string>
     <string name="chat_new_title">New conversation</string>
     <string name="chat_opening_main_conversation">Opening your main conversation…</string>
     <string name="chat_open_main_conversation">Open main conversation</string>
@@ -296,6 +310,7 @@
     <string name="chat_dispatch_plan_budget_continue">Continue once</string>
     <string name="chat_dispatch_plan_budget_abandon">Abandon plan</string>
     <string name="chat_dispatch_plan_role">Role: %1$s</string>
+    <string name="chat_dispatch_plan_tools">Read-only tools: %1$s</string>
     <string name="chat_dispatch_plan_acceptance">Acceptance: %1$s</string>
     <string name="chat_dispatch_plan_acceptance_pending">Waiting for acceptance</string>
     <string name="chat_dispatch_plan_acceptance_verified">Accepted</string>
@@ -675,6 +690,10 @@
     <string name="today_task_status_in_progress">Running</string>
     <string name="today_task_status_open">Queued</string>
     <string name="today_task_status_other">Recorded</string>
+    <string name="today_task_status_done">Done</string>
+    <string name="today_task_status_failed">Failed</string>
+    <string name="today_task_status_cancelled">Cancelled</string>
+    <string name="today_task_status_expired">Expired</string>
     <string name="today_task_updated">Updated %1$s</string>
     <string name="today_task_open_main">Open main conversation</string>
     <string name="today_task_close_detail">Close details</string>
@@ -850,6 +869,9 @@
     <string name="tasks_tab_added">Tasks</string>
     <string name="tasks_tab_artifacts">Artifacts</string>
     <string name="tasks_tab_recommended">Recommended</string>
+    <string name="tasks_tab_active">In progress</string>
+    <string name="tasks_tab_paused">Paused</string>
+    <string name="tasks_tab_completed">Completed</string>
     <string name="task_center_needs_user">Needs you</string>
     <string name="task_center_active">In progress</string>
     <string name="task_center_scheduled">Scheduled</string>
@@ -858,6 +880,12 @@
     <string name="task_center_empty_title">Nothing needs you right now</string>
     <string name="task_center_empty_body">Tasks that need approval, are running in the background, or are scheduled will be collected here.</string>
     <string name="task_center_deferred">Deferred</string>
+    <string name="tasks_paused_conversation_hint">Deferred; pick it up later</string>
+    <string name="tasks_paused_empty_title">Nothing paused</string>
+    <string name="tasks_paused_empty_body">Deferred tasks and paused schedules will appear here.</string>
+    <string name="tasks_completed_section">Completed</string>
+    <string name="tasks_completed_empty_title">No completed tasks yet</string>
+    <string name="tasks_completed_empty_body">Completed, failed, or cancelled tasks stay here so you can review the outcome.</string>
     <string name="task_action_complete">Done</string>
     <string name="task_action_defer">Later</string>
     <string name="task_action_ignore">Ignore</string>
@@ -891,6 +919,7 @@
     <string name="tasks_recommended_title">Based on installed connectors</string>
     <string name="tasks_recommended_empty_title">No recommendations yet</string>
     <string name="tasks_recommended_empty_body">Install and authorize a news, mail, Weixin Reading, or Feishu connector on the server to see matching scheduled summaries here.</string>
+    <string name="tasks_recommended_create">Add your own task</string>
     <string name="tasks_recommended_via">Uses %1$s</string>
     <string name="tasks_recommended_added">Added</string>
     <string name="tasks_recommended_add">Add this task</string>

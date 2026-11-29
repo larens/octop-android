@@ -84,6 +84,31 @@ data class RoleCardDto(
     @SerialName("agent_id") val agentId: String = "",
     @SerialName("display_name") val displayName: String = "",
     val scope: String = "",
+    @SerialName("mcp_servers") val mcpServers: List<String> = emptyList(),
+    @SerialName("mcp_tools") val mcpTools: Map<String, List<String>> = emptyMap(),
+    @SerialName("allowed_tools") val allowedTools: List<String> = emptyList(),
+    @SerialName("allowed_sources") val allowedSources: List<String> = emptyList(),
+    val forbidden: List<String> = emptyList(),
+    @SerialName("output_contract") val outputContract: String = "",
+    @SerialName("default_model") val defaultModel: String? = null,
+    val workspace: String? = null,
+)
+
+/** `GET/PUT /api/agents/{agent_id}/router/team-roster`：角色 → 专家 Agent 的绑定。 */
+@Serializable
+data class TeamRosterDto(
+    val roles: List<RouterRoleDto> = emptyList(),
+)
+
+/** 团队角色卡；PUT 时整组提交，未改动的字段原样带回。 */
+@Serializable
+data class RouterRoleDto(
+    @SerialName("role_key") val roleKey: String,
+    @SerialName("agent_id") val agentId: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val scope: String = "",
+    @SerialName("mcp_servers") val mcpServers: List<String> = emptyList(),
+    @SerialName("mcp_tools") val mcpTools: Map<String, List<String>> = emptyMap(),
     @SerialName("allowed_tools") val allowedTools: List<String> = emptyList(),
     @SerialName("allowed_sources") val allowedSources: List<String> = emptyList(),
     val forbidden: List<String> = emptyList(),

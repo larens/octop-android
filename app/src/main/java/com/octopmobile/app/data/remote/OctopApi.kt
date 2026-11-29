@@ -31,10 +31,12 @@ import com.octopmobile.app.data.remote.dto.MobileIngestBatchResponse
 import com.octopmobile.app.data.remote.dto.PlanAssignmentBody
 import com.octopmobile.app.data.remote.dto.VerifyPlanItemBody
 import com.octopmobile.app.data.remote.dto.MainConversationDto
-import com.octopmobile.app.data.remote.dto.ResolvedModelDto
 import com.octopmobile.app.data.remote.dto.RenameThreadBody
+import com.octopmobile.app.data.remote.dto.ResolvedModelDto
+import com.octopmobile.app.data.remote.dto.RouterRoleDto
 import com.octopmobile.app.data.remote.dto.ThreadDto
 import com.octopmobile.app.data.remote.dto.TaskContinueBody
+import com.octopmobile.app.data.remote.dto.TeamRosterDto
 import com.octopmobile.app.data.remote.dto.TodayCardDto
 import com.octopmobile.app.data.remote.dto.TodayCardActionBody
 import com.octopmobile.app.data.remote.dto.TodayCardPatchBody
@@ -247,6 +249,31 @@ class OctopApi(
                 )
                 .build(),
             deserializer = ConversationTaskDto.serializer(),
+        )
+
+    /** 角色 → 专家 Agent 的绑定（`GET /api/agents/{agent_id}/router/team-roster`）。 */
+    suspend fun routerTeamRoster(agentId: String): ApiResult<TeamRosterDto> =
+        execute(
+            request = Request.Builder()
+                .url(url(API, AGENTS, agentId, ROUTER, TEAM_ROSTER))
+                .build(),
+            deserializer = TeamRosterDto.serializer(),
+        )
+
+    /** 整组替换角色卡；服务端同时把 role → agent 同步到 Router experts。 */
+    suspend fun updateRouterTeamRoster(
+        agentId: String,
+        roles: List<RouterRoleDto>,
+    ): ApiResult<TeamRosterDto> =
+        execute(
+            request = Request.Builder()
+                .url(url(API, AGENTS, agentId, ROUTER, TEAM_ROSTER))
+                .put(
+                    json.encodeToString(TeamRosterDto.serializer(), TeamRosterDto(roles))
+                        .toRequestBody(JSON_MEDIA_TYPE),
+                )
+                .build(),
+            deserializer = TeamRosterDto.serializer(),
         )
 
     suspend fun dispatchPlan(
@@ -1136,6 +1163,8 @@ class OctopApi(
         private const val HISTORY = "history"
         private const val MAIN_CONVERSATION = "main-conversation"
         private const val EVENTS = "events"
+        private const val ROUTER = "router"
+        private const val TEAM_ROSTER = "team-roster"
         private const val TASKS = "tasks"
         private const val ACTION = "action"
         private const val APPROVALS = "approvals"

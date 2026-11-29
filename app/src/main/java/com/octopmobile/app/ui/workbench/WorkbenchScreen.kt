@@ -84,7 +84,7 @@ fun WorkbenchScreen(
     onOpenFreshThread: (agentId: String, threadId: String) -> Unit,
     onOpenSettings: () -> Unit,
     onNeedsLogin: () -> Unit,
-    initialTab: WorkbenchTab = WorkbenchTab.TODAY,
+    initialTab: WorkbenchTab = WorkbenchTab.CHATS,
 ) {
     val todayPushViewModel: TodayPushViewModel = viewModel(factory = TodayPushViewModel.Factory)
     // 会话列表 ViewModel 提到工作台这一层：主会话要在用户还没切到「会话」时就开始预热，
@@ -233,6 +233,7 @@ fun WorkbenchScreen(
                             openThread(card.agentId, threadId)
                         },
                         onOpenMemory = { tab = WorkbenchTab.MEMORY },
+                        onOpenSettings = onOpenSettings,
                         onProcessMobileSignal = { prompt, todayCardId ->
                             PendingHandoff.arm(
                                 com.octopmobile.app.ui.Handoff(
@@ -250,6 +251,7 @@ fun WorkbenchScreen(
 
                 WorkbenchTab.TASKS -> TasksPane(
                     onNeedsLogin = onNeedsLogin,
+                    onOpenSettings = onOpenSettings,
                     onOpenConversation = {
                         mainConversationTarget?.let { openThread(it.agentId, it.threadId) }
                     },
@@ -270,7 +272,6 @@ fun WorkbenchScreen(
                 ChatScreen(
                     agentId = mainConversationTarget!!.agentId,
                     threadId = mainConversationTarget!!.threadId,
-                    onOpenThread = openThread,
                     onOpenWorkbenchTab = { next -> tab = next },
                     onOpenSettings = onOpenSettings,
                     modifier = Modifier

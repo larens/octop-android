@@ -44,7 +44,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -82,7 +81,6 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.KeyboardVoice
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
@@ -93,7 +91,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -105,14 +102,11 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
-import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -140,6 +134,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -153,7 +148,6 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.IntOffset
@@ -200,6 +194,7 @@ import com.octopmobile.app.data.model.formatQuestionAnswers
 import com.octopmobile.app.data.remote.dto.AgentDto
 import com.octopmobile.app.data.remote.dto.DispatchPlanDto
 import com.octopmobile.app.data.remote.dto.DispatchPlanItemDto
+import com.octopmobile.app.data.remote.dto.RoleCardDto
 import com.octopmobile.app.data.remote.dto.TaskApprovalDto
 import com.octopmobile.app.data.remote.dto.HitlDecision
 import com.octopmobile.app.data.repo.ConversationTurn
@@ -207,8 +202,10 @@ import com.octopmobile.app.data.ws.ChatSocket
 import com.octopmobile.app.service.TurnService
 import com.octopmobile.app.ui.AppActions
 import com.octopmobile.app.ui.PendingChatStart
+import com.octopmobile.app.ui.AssistantFloatingHeader
+import com.octopmobile.app.ui.AssistantAvatarButton
+import com.octopmobile.app.ui.rememberAssistantName
 import com.octopmobile.app.ui.asText
-import com.octopmobile.app.ui.threads.ThreadsViewModel
 import com.octopmobile.app.ui.workbench.WorkbenchBottomBar
 import com.octopmobile.app.ui.workbench.WorkbenchTab
 import kotlinx.coroutines.delay
@@ -237,7 +234,6 @@ import java.util.Locale
 fun ChatScreen(
     agentId: String,
     threadId: String,
-    onOpenThread: (agentId: String, threadId: String) -> Unit,
     onOpenWorkbenchTab: (WorkbenchTab) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
@@ -257,7 +253,6 @@ fun ChatScreen(
         key = "chat:$agentId:$threadId",
         factory = ChatViewModel.factory(agentId, threadId),
     )
-    val threadsViewModel: ThreadsViewModel = viewModel(factory = ThreadsViewModel.Factory)
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -301,20 +296,8 @@ fun ChatScreen(
     val assignableAgents = remember(mentionable) {
         mentionable.filter { it.kind != "team" }
     }
-    val threadListState = threadsViewModel.uiState
-    val historyThreads by threadsViewModel.threads.collectAsStateWithLifecycle()
-    val archivedThreads by threadsViewModel.archivedThreads.collectAsStateWithLifecycle()
     // 系统入口（快捷方式 / 分享）带进来的动作，见下面的 LaunchedEffect（spec §14）。
     val chatStart by PendingChatStart.pending.collectAsStateWithLifecycle()
-
-    // 抽屉里的改名 / 置顶 / 删除失败走 `ThreadsUiState.notice`：会话页没有列表上的
-    // 错误区域可看，得用一次性 Toast 接住（跟旧列表页的提示一致）。
-    val threadNotice = threadListState.notice?.asText()
-    LaunchedEffect(threadNotice) {
-        if (threadNotice == null) return@LaunchedEffect
-        threadsViewModel.consumeNotice()
-        Toast.makeText(context, threadNotice, Toast.LENGTH_SHORT).show()
-    }
 
     // 消息与压缩标记合成一条渲染序列，标记插在「第一条晚于它的消息」之前（spec §8.2）。
     val rows = remember(messages, compactMarkers) { buildChatRows(messages, compactMarkers) }
@@ -448,7 +431,6 @@ fun ChatScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val density = LocalDensity.current
     val imeInsetPx = WindowInsets.ime.getBottom(density)
     val navBarsInsetPx = WindowInsets.navigationBars.getBottom(density)
@@ -468,15 +450,6 @@ fun ChatScreen(
 
     LaunchedEffect(active) {
         if (!active) hideKeyboard()
-    }
-
-    LaunchedEffect(threadListState.createdThreadId, active) {
-        if (!active) return@LaunchedEffect
-        val created = threadListState.createdThreadId ?: return@LaunchedEffect
-        val selectedAgentId = threadListState.selectedAgentId ?: return@LaunchedEffect
-        threadsViewModel.consumeCreated()
-        drawerState.close()
-        onOpenThread(selectedAgentId, created)
     }
 
     // 回到前台立刻重连一次（spec §10）：退避等待对「刚恢复网络」这种情况没有意义，
@@ -576,59 +549,9 @@ fun ChatScreen(
         state.modelOptions.firstOrNull { it.modelRef == currentModelRef }
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
+    Scaffold(
         modifier = modifier,
-        gesturesEnabled = active,
-        drawerContent = {
-            ModalDrawerSheet {
-                // 新会话是草稿：首条消息后服务端 id 才定，当前标记要跟绑定后的真实 id 走。
-                val currentThreadId = thread?.threadId ?: threadId
-                HistoryDrawerContent(
-                    threads = historyThreads,
-                    archivedThreads = archivedThreads,
-                    currentThreadId = currentThreadId,
-                    syncing = threadListState.syncing,
-                    creating = threadListState.creating,
-                    onNewConversation = {
-                        if (!threadListState.creating) threadsViewModel.createThread()
-                    },
-                    onOpenSettings = onOpenSettings,
-                    onDeleteThreads = { ids -> ids.forEach(threadsViewModel::delete) },
-                    onTogglePin = threadsViewModel::togglePin,
-                    onRenameThread = threadsViewModel::rename,
-                    onArchiveThread = threadsViewModel::archive,
-                    onUnarchiveThread = threadsViewModel::unarchive,
-                    onSelectThread = { item ->
-                        scope.launch {
-                            drawerState.close()
-                            // 点当前行只收抽屉；切到别的会话才导航（chat 路由共享同一个
-                            // destination id，导航层没法靠 launchSingleTop 区分换会话）。
-                            if (item.threadId != currentThreadId) {
-                                onOpenThread(item.agentId, item.threadId)
-                            }
-                        }
-                    },
-                )
-            }
-        },
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            topBar = {
-                ChatHeader(
-                    title = thread?.title?.takeIf { it.isNotBlank() }
-                        ?: stringResource(R.string.chat_new_title),
-                    turnActive = turnActive,
-                    artifactCount = generatedArtifacts.size,
-                    connectionColor = connectionColor(connection),
-                    onOpenArtifacts = { artifactsOpen = true },
-                    onOpenDrawer = {
-                        hideKeyboard()
-                        scope.launch { drawerState.open() }
-                    },
-                )
-            },
+        containerColor = Color.Transparent,
             bottomBar = {
                 Column {
                     ChatBottomBar(
@@ -732,7 +655,12 @@ fun ChatScreen(
                 else -> LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                    contentPadding = PaddingValues(
+                        start = 12.dp,
+                        top = 116.dp,
+                        end = 12.dp,
+                        bottom = 10.dp,
+                    ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (state.hasMore || state.loadingOlder) {
@@ -762,7 +690,11 @@ fun ChatScreen(
                                 },
                             )
 
-                            is ChatRow.Compact -> CompactDivider()
+                            is ChatRow.Compact -> CompactDivider(
+                                onOpenMemory = {
+                                    onOpenWorkbenchTab(WorkbenchTab.MEMORY)
+                                },
+                            )
                         }
                     }
                 }
@@ -827,7 +759,14 @@ fun ChatScreen(
                     modifier = Modifier.align(Alignment.TopCenter),
                 )
             }
-        }
+
+            AssistantFloatingHeader(
+                name = rememberAssistantName(),
+                onClick = onOpenSettings,
+                statusColor = connectionColor(connection),
+                statusText = if (turnActive) stringResource(R.string.chat_turn_active) else null,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
     }
 
@@ -973,72 +912,6 @@ fun ChatScreen(
 }
 
 // ------------------------------------------------------------------ 输入区
-
-@Composable
-private fun ChatHeader(
-    title: String,
-    turnActive: Boolean,
-    artifactCount: Int,
-    connectionColor: Color,
-    onOpenArtifacts: () -> Unit,
-    onOpenDrawer: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .padding(start = 4.dp, top = 4.dp, end = 16.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        IconButton(onClick = onOpenDrawer) {
-            Icon(
-                imageVector = Icons.Filled.Menu,
-                contentDescription = stringResource(R.string.chat_more_actions),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 4.dp),
-        ) {
-            Text(
-                text = title,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.headlineMedium.copy(
-                    fontWeight = FontWeight.Medium,
-                ),
-            )
-            if (turnActive) {
-                Text(
-                    text = stringResource(R.string.chat_turn_active),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-        }
-        IconButton(onClick = onOpenArtifacts) {
-            Icon(
-                imageVector = Icons.Filled.Folder,
-                contentDescription = stringResource(
-                    R.string.chat_artifacts_open,
-                    artifactCount,
-                ),
-                tint = if (artifactCount > 0) {
-                    MaterialTheme.colorScheme.onSurface
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                },
-            )
-        }
-        Box(
-            modifier = Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(connectionColor),
-        )
-    }
-}
 
 @Composable
 private fun HistoryDrawerContent(
@@ -2436,6 +2309,16 @@ private fun DispatchPlanItemRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            val roleTools = formatRoleMcpTools(item.roleCard)
+            if (!roleTools.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.chat_dispatch_plan_tools, roleTools),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (item.acceptanceCriteria.isNotBlank()) {
                 Text(
                     text = stringResource(
@@ -2688,6 +2571,13 @@ private fun formatPlanTokens(tokens: Long): String = when {
     else -> tokens.toString()
 }
 
+private fun formatRoleMcpTools(card: RoleCardDto): String? {
+    val names = LinkedHashSet<String>()
+    names.addAll(card.mcpTools.keys)
+    names.addAll(card.mcpServers)
+    return names.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
 private fun formatPlanCost(micros: Long): String =
     if (micros <= 0) {
         "n/a"
@@ -2851,7 +2741,9 @@ private fun InputRow(
                                 onInputFocusChange(state.isFocused)
                             },
                         enabled = !blocked,
-                        placeholder = { Text(stringResource(R.string.chat_input_hint_new)) },
+                        placeholder = {
+                            Text(stringResource(R.string.chat_input_hint_new, rememberAssistantName()))
+                        },
                         // 激活后「+」和发送都沉到第二行，输入行只留纯文字、可自适应增高。
                         leadingIcon = if (focused) null else {
                             {
@@ -4953,7 +4845,7 @@ private fun connectionColor(state: ChatSocket.State) = when (state) {
  * 对话本身挤散，而它真正的用处是提示用户更早的内容已经不是原文了。
  */
 @Composable
-private fun CompactDivider() {
+private fun CompactDivider(onOpenMemory: () -> Unit) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -4961,12 +4853,30 @@ private fun CompactDivider() {
             .padding(vertical = 4.dp),
     ) {
         HorizontalDivider(modifier = Modifier.weight(1f))
-        Text(
-            text = stringResource(R.string.chat_compacted),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 8.dp)
+                .clickable(onClick = onOpenMemory),
+            shape = RoundedCornerShape(50),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_compacted),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    text = stringResource(R.string.chat_compacted_memory),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
         HorizontalDivider(modifier = Modifier.weight(1f))
     }
 }

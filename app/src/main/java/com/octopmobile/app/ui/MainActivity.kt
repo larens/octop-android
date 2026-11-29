@@ -119,19 +119,12 @@ class MainActivity : ComponentActivity() {
                     val host = container.prefs.currentHost()
                     startDestination = when {
                         // 没配地址 → 连接向导；配了但没令牌 → 登录；都有 → 直接进工作台。
-                        // 默认落在 Today，先看今天值得处理什么。
+                        // 默认落在主会话信息流；Today/任务/记忆仍是同级栏。
                         host.isNullOrBlank() -> Routes.CONNECT
                         container.securePrefs.tokenFor(host) == null -> Routes.LOGIN
                         else -> Routes.THREADS_PATTERN
                     }
-                    startWorkbenchTab = if (
-                        startDestination == Routes.THREADS_PATTERN &&
-                        Routes.todayCardIdFromDeepLink(deepLink) != null
-                    ) {
-                        WorkbenchTab.TODAY
-                    } else {
-                        WorkbenchTab.TODAY
-                    }
+                    startWorkbenchTab = WorkbenchTab.CHATS
                 }
 
                 // 深链要等 startDestination 定下来才知道能不能直达：向导页/登录页里没有可落脚的

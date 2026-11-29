@@ -18,6 +18,7 @@ import com.octopmobile.app.ui.settings.AboutSettingsScreen
 import com.octopmobile.app.ui.settings.MobileDataSettingsScreen
 import com.octopmobile.app.ui.settings.NotificationSettingsScreen
 import com.octopmobile.app.ui.settings.ProfileSettingsScreen
+import com.octopmobile.app.ui.settings.RouterRosterScreen
 import com.octopmobile.app.ui.settings.ServerSettingsScreen
 import com.octopmobile.app.ui.settings.SettingsScreen
 import com.octopmobile.app.ui.settings.VoiceSettingsScreen
@@ -40,7 +41,7 @@ import com.octopmobile.app.ui.workbench.workbenchTabOf
 @Composable
 fun OctopNavHost(
     startDestination: String,
-    initialWorkbenchTab: WorkbenchTab = WorkbenchTab.TODAY,
+    initialWorkbenchTab: WorkbenchTab = WorkbenchTab.CHATS,
     pendingRoute: String? = null,
     onPendingRouteConsumed: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
@@ -122,11 +123,6 @@ fun OctopNavHost(
                 agentId = entry.arguments?.getString(Routes.ARG_AGENT_ID).orEmpty(),
                 threadId = entry.arguments?.getString(Routes.ARG_THREAD_ID).orEmpty(),
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
-                onOpenThread = { agentId, threadId ->
-                    // 所有 chat 路由（chat/{agentId}/{threadId}）都是同一个 destination id，
-                    // launchSingleTop 按 id 比较会把「切换会话」也当成重复导航吞掉，所以不能带它。
-                    navController.navigate(Routes.chat(agentId, threadId))
-                },
                 onOpenWorkbenchTab = { tab ->
                     // 底部栏切栏是回到工作台，不是再压一层工作台。先清掉当前 chat
                     // （以及下面的旧工作台），再按目标栏重建一个；否则从历史会话点
@@ -154,6 +150,7 @@ fun OctopNavHost(
                 onOpenAppearance = { navController.navigate(Routes.SETTINGS_APPEARANCE) },
                 onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
                 onOpenNotifications = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
+                onOpenRouterRoster = { navController.navigate(Routes.SETTINGS_ROUTER_ROSTER) },
             )
         }
 
@@ -185,6 +182,10 @@ fun OctopNavHost(
 
         composable(Routes.SETTINGS_VOICE) {
             VoiceSettingsScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.SETTINGS_ROUTER_ROSTER) {
+            RouterRosterScreen(onBack = { navController.popBackStack() })
         }
     }
 

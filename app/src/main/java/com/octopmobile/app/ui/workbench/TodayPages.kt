@@ -62,6 +62,8 @@ import com.octopmobile.app.data.db.TodayCardLifecycle
 import com.octopmobile.app.data.remote.dto.TodayFeedbackType
 import com.octopmobile.app.ui.asText
 import com.octopmobile.app.ui.PendingTodayCard
+import com.octopmobile.app.ui.AssistantFloatingHeader
+import com.octopmobile.app.ui.rememberAssistantName
 import com.octopmobile.app.ui.threads.ThreadsViewModel
 import kotlinx.coroutines.delay
 
@@ -77,6 +79,7 @@ fun TodayPane(
     onOpenThread: (agentId: String, threadId: String) -> Unit,
     onReplyToTask: (TodayCardEntity, String, String) -> Unit,
     onOpenMemory: () -> Unit,
+    onOpenSettings: () -> Unit,
     onProcessMobileSignal: (String, String?) -> Unit,
     onNeedsLogin: () -> Unit,
     onOpenTasks: () -> Unit,
@@ -218,19 +221,12 @@ fun TodayPane(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = WorkbenchPageTitleStartPadding,
-                    top = 0.dp,
+                    top = 116.dp,
                     end = WorkbenchPageTitleStartPadding,
                     bottom = 24.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                item {
-                    TodayPageHeader(
-                        currentCount = currentCards.size,
-                        upcomingCount = upcomingCards.size,
-                    )
-                }
-
                 if (todayState.error != null && todayCards.isNotEmpty()) {
                     item {
                         TodaySyncNotice(
@@ -384,6 +380,10 @@ fun TodayPane(
                 }
             }
         }
+        TodayPageHeader(
+            onOpenSettings = onOpenSettings,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
         SnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
@@ -449,7 +449,7 @@ fun TodayPane(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = stringResource(todayTaskStatusLabel(task.status)),
+                        text = stringResource(conversationTaskStatusLabel(task.status)),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.primary,
                     )
@@ -594,33 +594,17 @@ private fun feedbackMessage(feedbackType: String?): Int? = when (feedbackType) {
 
 @Composable
 private fun TodayPageHeader(
-    currentCount: Int,
-    upcomingCount: Int,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = Modifier
+    AssistantFloatingHeader(
+        name = rememberAssistantName(),
+        onClick = onOpenSettings,
+        statusColor = MaterialTheme.colorScheme.primary,
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = WorkbenchPageTitleTopPadding, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(R.string.today_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
-                modifier = Modifier.offset(y = (-3).dp),
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                text = if (currentCount > 0 || upcomingCount > 0) {
-                    stringResource(R.string.today_header_summary, currentCount, upcomingCount)
-                } else {
-                    stringResource(R.string.today_header_clear)
-                },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -751,7 +735,7 @@ internal fun ConversationTaskSummaryCard(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    text = stringResource(todayTaskStatusLabel(task.status)),
+                    text = stringResource(conversationTaskStatusLabel(task.status)),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -844,10 +828,14 @@ internal fun groupTodayTasks(
     )
 }
 
-private fun todayTaskStatusLabel(status: String): Int = when (status) {
+internal fun conversationTaskStatusLabel(status: String): Int = when (status) {
     ConversationTaskStatus.NEEDS_USER -> R.string.today_task_status_needs_user
     ConversationTaskStatus.IN_PROGRESS -> R.string.today_task_status_in_progress
     ConversationTaskStatus.OPEN -> R.string.today_task_status_open
+    ConversationTaskStatus.DONE -> R.string.today_task_status_done
+    ConversationTaskStatus.FAILED -> R.string.today_task_status_failed
+    ConversationTaskStatus.CANCELLED -> R.string.today_task_status_cancelled
+    ConversationTaskStatus.EXPIRED -> R.string.today_task_status_expired
     else -> R.string.today_task_status_other
 }
 

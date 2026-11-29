@@ -322,26 +322,6 @@ private fun MemoryHero(
                 ),
         )
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = WorkbenchPageTitleStartPadding,
-                        top = WorkbenchPageTitleTopPadding,
-                        end = WorkbenchPageTitleStartPadding,
-                        bottom = 18.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.memory_title),
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.weight(1f),
-                )
-            }
             Spacer(Modifier.weight(1f))
             Text(
                 name,

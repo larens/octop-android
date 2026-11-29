@@ -33,6 +33,7 @@
 
     <!-- Settings -->
     <string name="settings_title">设置</string>
+    <string name="assistant_settings">助手设置</string>
     <string name="today_title">Today</string>
     <string name="tasks_title">任务</string>
     <string name="tasks_header_summary">%1$d 个自动任务，按计划替你执行</string>
@@ -76,6 +77,18 @@
     <string name="settings_on">已开启</string>
     <string name="settings_off">已关闭</string>
     <string name="settings_voice">语音</string>
+    <string name="settings_router_roster_title">角色卡</string>
+    <string name="settings_router_roster_subtitle">专家 Agent 与只读工具</string>
+    <string name="router_roster_description">每个角色绑定一位专家 Agent；只读工具由服务端白名单控制，修改后下次派单生效。</string>
+    <string name="router_roster_empty">还没有角色卡。</string>
+    <string name="router_roster_no_agent">先选择一个助手，再管理角色卡。</string>
+    <string name="router_roster_agent">专家：%1$s</string>
+    <string name="router_roster_unbound">未绑定</string>
+    <string name="router_roster_tools">只读工具：%1$s</string>
+    <string name="router_roster_change_agent">更换专家</string>
+    <string name="router_roster_pick_title">为「%1$s」选择专家</string>
+    <string name="router_roster_pick_none">不绑定</string>
+    <string name="router_roster_saved">已保存</string>
     <string name="settings_voice_read_aloud">朗读回复</string>
     <string name="settings_voice_read_aloud_summary">回复准备好后，用简短的 TTS 摘要朗读。</string>
     <string name="settings_notifications">通知</string>
@@ -159,6 +172,7 @@
     <string name="chat_duration_seconds">%1$d 秒</string>
     <string name="chat_duration_minutes">%1$d 分 %2$d 秒</string>
     <string name="chat_compacted">上下文已压缩</string>
+    <string name="chat_compacted_memory">记忆</string>
     <string name="chat_interrupted">输出中断</string>
     <string name="chat_refetch_turn">重新拉取该轮</string>
     <string name="chat_text_expand">展开全文（共 %1$d 字）</string>
@@ -217,7 +231,7 @@
     <string name="chat_delete_turn_title">删除这段对话？</string>
     <string name="chat_delete_turn_message">将删除这次提问及对应回复，并从后续对话使用的上下文中移除。</string>
     <string name="chat_turn_deleted">这段对话已删除。</string>
-    <string name="chat_input_hint_new">发消息给 Octop…</string>
+    <string name="chat_input_hint_new">发消息给 %1$s…</string>
     <string name="chat_new_title">新会话</string>
     <string name="chat_opening_main_conversation">正在打开主会话…</string>
     <string name="chat_open_main_conversation">进入主会话</string>
@@ -296,6 +310,7 @@
     <string name="chat_dispatch_plan_budget_continue">继续一次</string>
     <string name="chat_dispatch_plan_budget_abandon">放弃计划</string>
     <string name="chat_dispatch_plan_role">角色：%1$s</string>
+    <string name="chat_dispatch_plan_tools">只读工具：%1$s</string>
     <string name="chat_dispatch_plan_acceptance">验收：%1$s</string>
     <string name="chat_dispatch_plan_acceptance_pending">待验收</string>
     <string name="chat_dispatch_plan_acceptance_verified">已验收</string>
@@ -675,6 +690,10 @@
     <string name="today_task_status_in_progress">执行中</string>
     <string name="today_task_status_open">待开始</string>
     <string name="today_task_status_other">已记录</string>
+    <string name="today_task_status_done">已完成</string>
+    <string name="today_task_status_failed">失败</string>
+    <string name="today_task_status_cancelled">已取消</string>
+    <string name="today_task_status_expired">已过期</string>
     <string name="today_task_updated">更新于 %1$s</string>
     <string name="today_task_open_main">在主会话处理</string>
     <string name="today_task_close_detail">关闭详情</string>
@@ -850,6 +869,9 @@
     <string name="tasks_tab_added">任务</string>
     <string name="tasks_tab_artifacts">产物</string>
     <string name="tasks_tab_recommended">推荐</string>
+    <string name="tasks_tab_active">进行中</string>
+    <string name="tasks_tab_paused">已暂停</string>
+    <string name="tasks_tab_completed">已完成</string>
     <string name="task_center_needs_user">需要你</string>
     <string name="task_center_active">进行中</string>
     <string name="task_center_scheduled">定时任务</string>
@@ -858,6 +880,12 @@
     <string name="task_center_empty_title">现在没有待处理任务</string>
     <string name="task_center_empty_body">有任务需要你确认、正在后台执行，或已安排定时运行时，会集中出现在这里。</string>
     <string name="task_center_deferred">已延后</string>
+    <string name="tasks_paused_conversation_hint">已延后，稍后继续</string>
+    <string name="tasks_paused_empty_title">没有暂停的任务</string>
+    <string name="tasks_paused_empty_body">延后的任务和暂停的定时任务会出现在这里。</string>
+    <string name="tasks_completed_section">已完成 / 已结束</string>
+    <string name="tasks_completed_empty_title">还没有已完成任务</string>
+    <string name="tasks_completed_empty_body">完成、失败或取消的任务会保留在这里，方便回看结果。</string>
     <string name="task_action_complete">完成</string>
     <string name="task_action_defer">延后</string>
     <string name="task_action_ignore">忽略</string>
@@ -891,6 +919,7 @@
     <string name="tasks_recommended_title">根据已安装的连接器</string>
     <string name="tasks_recommended_empty_title">暂无可推荐任务</string>
     <string name="tasks_recommended_empty_body">在服务端安装并授权新闻、邮箱、微信读书或飞书连接器后，这里会出现对应的定时汇总。</string>
+    <string name="tasks_recommended_create">添加自己的任务</string>
     <string name="tasks_recommended_via">使用 %1$s</string>
     <string name="tasks_recommended_added">已添加</string>
     <string name="tasks_recommended_add">添加此任务</string>

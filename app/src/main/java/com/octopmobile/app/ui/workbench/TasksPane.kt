@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoStories
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.EventAvailable
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Newspaper
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -46,6 +45,7 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -97,6 +97,8 @@ import com.octopmobile.app.ui.asText
 import com.octopmobile.app.ui.AppActions
 import com.octopmobile.app.ui.Handoff
 import com.octopmobile.app.ui.PendingChatStart
+import com.octopmobile.app.ui.AssistantFloatingHeader
+import com.octopmobile.app.ui.rememberAssistantName
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
@@ -105,7 +107,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Date
 
-private enum class TasksTab { TASKS, ARTIFACTS, RECOMMENDED }
+private enum class TasksTab { ACTIVE, PAUSED, COMPLETED, ARTIFACTS, RECOMMENDED }
 
 private enum class RecommendationKind { NEWS, MAIL, READING, WEATHER }
 
@@ -210,13 +212,14 @@ fun TasksPane(
     onNeedsLogin: () -> Unit,
     onOpenConversation: () -> Unit,
     onOpenThread: (agentId: String, threadId: String) -> Unit,
+    onOpenSettings: () -> Unit,
     onComposerChanged: (Boolean) -> Unit = {},
 ) {
     val context = LocalContext.current
     val viewModel: TasksViewModel = viewModel(factory = TasksViewModel.Factory)
     val state = viewModel.uiState
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
-    var tab by rememberSaveable { mutableStateOf(TasksTab.TASKS) }
+    var tab by rememberSaveable { mutableStateOf(TasksTab.ACTIVE) }
     var naturalTaskOpen by remember { mutableStateOf(false) }
     var naturalTaskInitial by remember { mutableStateOf("") }
     var naturalTaskMcpServers by remember { mutableStateOf(emptyList<String>()) }
@@ -269,8 +272,9 @@ fun TasksPane(
     }
 
     DisposableEffect(naturalTaskOpen) {
-        onComposerChanged(naturalTaskOpen)
-        onDispose { if (naturalTaskOpen) onComposerChanged(false) }
+        val subpage = naturalTaskOpen
+        onComposerChanged(subpage)
+        onDispose { if (subpage) onComposerChanged(false) }
     }
     BackHandler(enabled = naturalTaskOpen && !state.processingNaturalTask) {
         naturalTaskOpen = false
@@ -303,9 +307,8 @@ fun TasksPane(
 
     Column(modifier = Modifier.fillMaxSize()) {
         TasksHeader(
-            taskCount = tasks.size,
-            needsUserCount = state.needsUserCount(),
-            activeCount = state.activeTaskCount(),
+            onOpenSettings = onOpenSettings,
+            showAdd = tab != TasksTab.RECOMMENDED,
             onAdd = {
                 naturalTaskInitial = ""
                 naturalTaskMcpServers = emptyList()
@@ -321,9 +324,27 @@ fun TasksPane(
             modifier = Modifier.weight(1f),
         ) {
             when (tab) {
-                TasksTab.TASKS -> TaskCenterPane(
+                TasksTab.RECOMMENDED -> RecommendedTasks(
+                    tasks = tasks,
+                    connectors = state.connectors,
+                    connectorsLoaded = state.connectorsLoaded,
+                    onCreate = {
+                        naturalTaskInitial = ""
+                        naturalTaskMcpServers = emptyList()
+                        naturalTaskTarget = null
+                        naturalTaskOpen = true
+                    },
+                    onAdd = { recommendation, connectors ->
+                        naturalTaskInitial = context.getString(recommendation.naturalRequestRes)
+                        naturalTaskMcpServers = connectors.map(ConnectorInstanceDto::mcpServerName)
+                        naturalTaskTarget = null
+                        naturalTaskOpen = true
+                    },
+                )
+                TasksTab.ACTIVE -> TaskCenterPane(
                     state = state,
                     automationTasks = tasks,
+                    status = TaskStatusTab.ACTIVE,
                     onOpenAutomation = { task ->
                         naturalTaskInitial = ""
                         naturalTaskMcpServers = emptyList()
@@ -336,42 +357,38 @@ fun TasksPane(
                     onReject = viewModel::rejectTaskApproval,
                     onTaskAction = viewModel::applyTaskAction,
                 )
-                TasksTab.ARTIFACTS -> ArtifactWorkbenchPane(
-                    items = state.artifacts,
-                    loading = state.syncing,
-                    busyKey = state.artifactBusyKey,
-                    shareBusyKey = state.artifactShareBusyKey,
-                    onPreview = { item -> viewModel.previewArtifact(context, item) },
-                    onDownload = { item -> viewModel.downloadArtifact(context, item) },
-                    onOpenThread = { item ->
-                        state.agentId?.let { onOpenThread(it, item.threadId) }
-                    },
-                    onShare = viewModel::shareArtifact,
-                    onContinue = { item ->
-                        state.agentId?.let { agentId ->
-                            PendingChatStart.arm(
-                                Handoff(
-                                    text = context.getString(
-                                        R.string.artifacts_continue_prompt,
-                                        item.artifact.filename,
-                                    ),
-                                    action = AppActions.REFINE_ARTIFACT,
-                                ),
-                            )
-                            onOpenThread(agentId, item.threadId)
-                        }
-                    },
-                )
-                TasksTab.RECOMMENDED -> RecommendedTasks(
-                    tasks = tasks,
-                    connectors = state.connectors,
-                    connectorsLoaded = state.connectorsLoaded,
-                    onAdd = { recommendation, connectors ->
-                        naturalTaskInitial = context.getString(recommendation.naturalRequestRes)
-                        naturalTaskMcpServers = connectors.map(ConnectorInstanceDto::mcpServerName)
-                        naturalTaskTarget = null
+                TasksTab.PAUSED -> TaskCenterPane(
+                    state = state,
+                    automationTasks = tasks,
+                    status = TaskStatusTab.PAUSED,
+                    onOpenAutomation = { task ->
+                        naturalTaskInitial = ""
+                        naturalTaskMcpServers = emptyList()
+                        naturalTaskTarget = task
                         naturalTaskOpen = true
                     },
+                    onRetryAutomation = viewModel::retryAutomation,
+                    onOpenConversation = onOpenConversation,
+                    onApprove = viewModel::approveTaskApproval,
+                    onReject = viewModel::rejectTaskApproval,
+                    onTaskAction = viewModel::applyTaskAction,
+                )
+                TasksTab.COMPLETED -> TaskCenterPane(
+                    state = state,
+                    automationTasks = emptyList(),
+                    status = TaskStatusTab.COMPLETED,
+                    onOpenAutomation = {},
+                    onRetryAutomation = {},
+                    onOpenConversation = onOpenConversation,
+                    onApprove = viewModel::approveTaskApproval,
+                    onReject = viewModel::rejectTaskApproval,
+                    onTaskAction = viewModel::applyTaskAction,
+                )
+                TasksTab.ARTIFACTS -> ArtifactsTab(
+                    state = state,
+                    context = context,
+                    viewModel = viewModel,
+                    onOpenThread = onOpenThread,
                 )
             }
         }
@@ -469,43 +486,73 @@ fun TasksPane(
 }
 
 @Composable
+private fun ArtifactsTab(
+    state: TasksUiState,
+    context: Context,
+    viewModel: TasksViewModel,
+    onOpenThread: (agentId: String, threadId: String) -> Unit,
+) {
+    ArtifactWorkbenchPane(
+        items = state.artifacts,
+        loading = state.syncing,
+        busyKey = state.artifactBusyKey,
+        shareBusyKey = state.artifactShareBusyKey,
+        onPreview = { item -> viewModel.previewArtifact(context, item) },
+        onDownload = { item -> viewModel.downloadArtifact(context, item) },
+        onOpenThread = { item ->
+            state.agentId?.let { onOpenThread(it, item.threadId) }
+        },
+        onShare = viewModel::shareArtifact,
+        onContinue = { item ->
+            state.agentId?.let { agentId ->
+                PendingChatStart.arm(
+                    Handoff(
+                        text = context.getString(
+                            R.string.artifacts_continue_prompt,
+                            item.artifact.filename,
+                        ),
+                        action = AppActions.REFINE_ARTIFACT,
+                    ),
+                )
+                onOpenThread(agentId, item.threadId)
+            }
+        },
+    )
+}
+
+@Composable
 private fun TasksHeader(
-    taskCount: Int,
-    needsUserCount: Int,
-    activeCount: Int,
+    onOpenSettings: () -> Unit,
+    showAdd: Boolean,
     onAdd: () -> Unit,
 ) {
-    Row(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(
-                start = WorkbenchPageTitleStartPadding,
-                end = 8.dp,
                 top = WorkbenchPageTitleTopPadding,
                 bottom = 8.dp,
             ),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.tasks_title),
-                style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Medium),
-            )
-            Spacer(Modifier.height(3.dp))
-            Text(
-                stringResource(
-                    R.string.tasks_header_summary_center,
-                    needsUserCount,
-                    activeCount,
-                    taskCount,
-                ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f)) {
-            IconButton(onClick = onAdd) {
-                Icon(Icons.Filled.Add, stringResource(R.string.tasks_new))
+        AssistantFloatingHeader(
+            name = rememberAssistantName(),
+            onClick = onOpenSettings,
+            statusColor = MaterialTheme.colorScheme.primary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .align(Alignment.TopCenter),
+        )
+        if (showAdd) {
+            Surface(
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 16.dp),
+            ) {
+                IconButton(onClick = onAdd) {
+                    Icon(Icons.Filled.Add, stringResource(R.string.tasks_new))
+                }
             }
         }
     }
@@ -514,43 +561,35 @@ private fun TasksHeader(
 @Composable
 private fun TasksTabs(selected: TasksTab, onSelect: (TasksTab) -> Unit) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TasksTab.entries.forEach { tab ->
             val active = tab == selected
             Surface(
                 modifier = Modifier.weight(1f).clickable { onSelect(tab) },
-                shape = RoundedCornerShape(18.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = if (active) MaterialTheme.colorScheme.surface else {
                     MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
                 },
                 shadowElevation = if (active) 2.dp else 0.dp,
             ) {
-                Row(
-                    modifier = Modifier.padding(vertical = 13.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
+                Box(
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Icon(
-                        when (tab) {
-                            TasksTab.TASKS -> Icons.Filled.TaskAlt
-                            TasksTab.ARTIFACTS -> Icons.Filled.Folder
-                            TasksTab.RECOMMENDED -> Icons.Filled.EventAvailable
-                        },
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                    )
-                    Spacer(Modifier.size(7.dp))
                     Text(
                         stringResource(
                             when (tab) {
-                                TasksTab.TASKS -> R.string.tasks_tab_added
-                                TasksTab.ARTIFACTS -> R.string.tasks_tab_artifacts
                                 TasksTab.RECOMMENDED -> R.string.tasks_tab_recommended
+                                TasksTab.ACTIVE -> R.string.tasks_tab_active
+                                TasksTab.PAUSED -> R.string.tasks_tab_paused
+                                TasksTab.COMPLETED -> R.string.tasks_tab_completed
+                                TasksTab.ARTIFACTS -> R.string.tasks_tab_artifacts
                             },
                         ),
                         style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
                     )
                 }
             }
@@ -676,6 +715,7 @@ private fun RecommendedTasks(
     tasks: List<AutomationTaskEntity>,
     connectors: List<ConnectorInstanceDto>,
     connectorsLoaded: Boolean,
+    onCreate: () -> Unit,
     onAdd: (TaskRecommendation, List<ConnectorInstanceDto>) -> Unit,
 ) {
     var batch by rememberSaveable { mutableStateOf(0) }
@@ -695,6 +735,20 @@ private fun RecommendedTasks(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            FilledTonalButton(
+                onClick = onCreate,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.tasks_recommended_create))
+            }
+        }
         when {
             !connectorsLoaded -> item {
                 Box(Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
