@@ -56,6 +56,8 @@ cp artifact_shares.py "$site/api/routers/artifact_shares.py"
 /opt/octop/venv/bin/python install_router_phase4.py
 /opt/octop/venv/bin/python install_butler_dispatch.py
 /opt/octop/venv/bin/python install_router_collaboration.py
+/opt/octop/venv/bin/python install_router_worker_mcp.py
+/opt/octop/venv/bin/python install_compaction_memory.py
 /opt/octop/venv/bin/python install_conversation_efficiency.py
 /opt/octop/venv/bin/python install_feishu_group_monitor.py
 /opt/octop/venv/bin/python install_usage_today_cards.py
@@ -78,6 +80,8 @@ OCTOP_HOME=/opt/octop OCTOP_DB_PATH=/opt/octop/octop.db \
   "$site/infra/today/health_cards.py" \
   "$site/infra/today/usage_cards.py" \
   "$site/api/routers/mobile_ingest.py" \
+  "$site/../octop_harness/agent.py" \
+  "$site/../octop_harness/middleware/compaction_memory.py" \
   "$site/api/routers/conversation_router.py" \
   "$site/infra/conversation/service.py" \
   "$site/infra/conversation/context.py" \

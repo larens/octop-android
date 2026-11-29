@@ -7,6 +7,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from octop.infra.conversation.service import (
     ConversationService,
@@ -19,7 +20,12 @@ from octop.infra.db.repos.agents import AgentRepo
 from octop.infra.db.repos.users import UserRepo
 from router_phase0_budget import RouterBudgetGate
 from router_phase35_plans import DispatchPlanService
-from router_team_roster import load_roster, render_role_contract, save_role_cards
+from router_phase3_orchestrator import _resolve_role_mcp
+from router_team_roster import (
+    load_roster,
+    render_role_contract,
+    save_role_cards,
+)
 from router_worker_contract import (
     parse_worker_report,
     render_worker_contract,
@@ -116,6 +122,72 @@ class TeamRosterTest(unittest.TestCase):
         contract = render_role_contract(roster["research"])
         self.assertIn("只查公开来源", contract)
         self.assertIn("不要编造来源", contract)
+
+    def test_role_card_keeps_per_server_read_only_tools(self) -> None:
+        settings = MemorySettings(
+            {"router.butler.experts": json.dumps({"research": "agent-a"})}
+        )
+        save_role_cards(
+            settings,
+            {
+                "research": {
+                    "display_name": "调研专家",
+                    "mcp_servers": ["stock-market", "qq-mail"],
+                    "mcp_tools": {
+                        "stock-market": ["search", "get_a_share_quotes"],
+                        "qq-mail": ["search_emails", "read_email"],
+                    },
+                }
+            },
+        )
+        card = load_roster(settings)["research"]
+
+        self.assertEqual(card["mcp_servers"], ["stock-market", "qq-mail"])
+        self.assertEqual(
+            card["mcp_tools"]["qq-mail"], ["search_emails", "read_email"]
+        )
+        contract = render_role_contract(card)
+        self.assertIn("MCP servers: stock-market, qq-mail", contract)
+        self.assertIn("MCP tools (qq-mail): search_emails, read_email", contract)
+
+    def test_worker_tool_allowlist_excludes_write_tools(self) -> None:
+        rows = [
+            SimpleNamespace(
+                kind="stock-market",
+                mcp_server_name="stock-market__instance",
+                status="active",
+                has_credentials=True,
+            ),
+            SimpleNamespace(
+                kind="qq-mail",
+                mcp_server_name="qq-mail__instance",
+                status="active",
+                has_credentials=True,
+            ),
+        ]
+        services = SimpleNamespace(
+            repos=SimpleNamespace(
+                connector_repo=SimpleNamespace(list_visible=lambda _uid: rows)
+            )
+        )
+        card = {
+            "mcp_servers": ["stock-market", "qq-mail"],
+            "mcp_tools": {
+                "stock-market": ["get_a_share_quotes"],
+                "qq-mail": ["search_emails", "read_email"],
+            },
+        }
+
+        servers, allowed = _resolve_role_mcp(services, user_id=2, role_card=card)
+
+        self.assertEqual(
+            servers, ["stock-market__instance", "qq-mail__instance"]
+        )
+        self.assertIn(
+            "stock-market__instance_get_a_share_quotes", allowed
+        )
+        self.assertIn("qq-mail__instance_read_email", allowed)
+        self.assertNotIn("qq-mail__instance_send_email", allowed)
 
 
 class RouterCollaborationTest(unittest.TestCase):

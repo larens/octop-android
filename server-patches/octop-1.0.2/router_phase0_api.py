@@ -81,6 +81,8 @@ class RoleCardBody(BaseModel):
     agent_id: str = Field(default="", max_length=200)
     display_name: str = Field(default="", max_length=80)
     scope: str = Field(default="", max_length=1_000)
+    mcp_servers: list[str] = Field(default_factory=list, max_length=20)
+    mcp_tools: dict[str, list[str]] = Field(default_factory=dict)
     allowed_tools: list[str] = Field(default_factory=list, max_length=20)
     allowed_sources: list[str] = Field(default_factory=list, max_length=20)
     forbidden: list[str] = Field(default_factory=list, max_length=20)

@@ -1178,6 +1178,57 @@ class TaskOrchestrator:
             )
 
 
+def _resolve_role_mcp(
+    services: Any,
+    *,
+    user_id: int,
+    role_card: Mapping[str, Any] | None,
+) -> tuple[list[str], list[str]]:
+    """Map role-card connector kinds to this user's active MCP server names.
+
+    Role cards store stable connector kinds (``stock-market``); the harness
+    needs the per-instance server name and the fully prefixed tool names that
+    Ask mode must allow explicitly.
+    """
+    if not role_card:
+        return [], []
+    repo = getattr(getattr(services, "repos", None), "connector_repo", None)
+    rows = repo.list_visible(user_id) if repo is not None else []
+    active = {
+        str(row.kind): str(row.mcp_server_name)
+        for row in rows
+        if str(row.status) == "active" and row.has_credentials
+    }
+    tool_map = role_card.get("mcp_tools")
+    if not isinstance(tool_map, Mapping):
+        tool_map = {}
+    flat_tools = [
+        str(name or "").strip()
+        for name in (role_card.get("allowed_tools") or ())
+        if str(name or "").strip()
+    ]
+    servers: list[str] = []
+    allowed: list[str] = []
+    for raw in role_card.get("mcp_servers") or ():
+        key = str(raw or "").strip()
+        if not key:
+            continue
+        name = active.get(key, key)
+        if name not in servers:
+            servers.append(name)
+        base_tools = tool_map.get(key)
+        if not isinstance(base_tools, list):
+            base_tools = flat_tools
+        for raw_tool in base_tools:
+            tool = str(raw_tool or "").strip()
+            if not tool:
+                continue
+            full = f"{name}_{tool}"
+            if full not in allowed:
+                allowed.append(full)
+    return servers, allowed
+
+
 class ProcessorReadOnlyRunner:
     """Run one read-only task through the existing processor on a hidden Thread."""
 
@@ -1209,6 +1260,12 @@ class ProcessorReadOnlyRunner:
             services.settings_repo,
             ctx.worker_role,
         )
+        mcp_servers, allowed_tools = await asyncio.to_thread(
+            _resolve_role_mcp,
+            services,
+            user_id=ctx.user_id,
+            role_card=role_card,
+        )
         prompt = _render_worker_prompt(ctx, pack, role_card=role_card)
         msg = InboundMessage(
             channel_id=ThreadRegistry.CHANNEL_WORKER,
@@ -1227,13 +1284,15 @@ class ProcessorReadOnlyRunner:
                     context_key=ctx.worker_context_key,
                 ),
                 "conversation_mode": "ask",
-                "mcp_servers": [],
+                "mcp_servers": mcp_servers,
+                "worker_allowed_tools": allowed_tools,
                 "skills": [],
                 "usage_source": "worker",
                 "trace_id": ctx.trace_id,
                 "task_id": ctx.task_id,
                 "run_id": ctx.run_id,
                 "worker": True,
+                "worker_role": ctx.worker_role,
                 "worker_agent_id": ctx.agent_id,
                 "worker_agent_name": ctx.worker_agent_name,
             },

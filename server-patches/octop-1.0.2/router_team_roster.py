@@ -45,10 +45,19 @@ def _text_list(value: Any, *, limit: int = 200) -> list[str]:
 
 def normalize_role_card(raw: Mapping[str, Any]) -> dict[str, Any]:
     """Return a bounded, JSON-safe role card."""
+    raw_tools = raw.get("mcp_tools")
+    mcp_tools: dict[str, list[str]] = {}
+    if isinstance(raw_tools, Mapping):
+        for raw_server, raw_names in raw_tools.items():
+            server = _clip(raw_server, 120)
+            if server:
+                mcp_tools[server] = _text_list(raw_names)
     return {
         "agent_id": _clip(raw.get("agent_id"), 200),
         "display_name": _clip(raw.get("display_name"), 80),
         "scope": _clip(raw.get("scope"), 1_000),
+        "mcp_servers": _text_list(raw.get("mcp_servers"), limit=120),
+        "mcp_tools": mcp_tools,
         "allowed_tools": _text_list(raw.get("allowed_tools")),
         "allowed_sources": _text_list(raw.get("allowed_sources")),
         "forbidden": _text_list(raw.get("forbidden")),
@@ -148,6 +157,11 @@ def render_role_contract(card: Mapping[str, Any] | None) -> str:
         lines.append(f"Role: {card['display_name']}")
     if card.get("scope"):
         lines.append(f"Scope: {card['scope']}")
+    if card.get("mcp_servers"):
+        lines.append("MCP servers: " + ", ".join(card["mcp_servers"]))
+    if card.get("mcp_tools"):
+        for server, tools in card["mcp_tools"].items():
+            lines.append(f"MCP tools ({server}): " + ", ".join(tools))
     if card.get("allowed_tools"):
         lines.append("Allowed tools: " + ", ".join(card["allowed_tools"]))
     if card.get("allowed_sources"):
