@@ -7,8 +7,10 @@ import asyncio
 import json
 import os
 import sqlite3
+import sys
 import tempfile
 import unittest
+import types
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +23,7 @@ from octop.infra.conversation.service import (
 from install_router_phase0 import (
     patch_chat_turn_source,
     patch_cron_delivery_source,
+    patch_cron_repo_source,
     patch_cron_job_source,
     patch_cron_manager_source,
     patch_proactive_scheduler_source,
@@ -1290,7 +1293,7 @@ class RouterPhase0Test(unittest.TestCase):
             ("api/app.py", patch_source, "conversation_router import router"),
             ("api/routers/chat/turn.py", patch_chat_turn_source, "knowledge_base_ids=("),
             ("infra/cron/manager.py", patch_cron_manager_source, "budget_gate=RouterBudgetGate("),
-            ("infra/cron/job.py", patch_cron_job_source, "budget_lease.finish("),
+            ("infra/cron/job.py", patch_cron_job_source, "def record_run"),
             ("infra/cron/delivery.py", patch_cron_delivery_source, "command.budget_lease.observe"),
             ("infra/db/repos/usage.py", patch_usage_repo_source, "trace_id, task_id, run_id"),
             (
@@ -1313,6 +1316,201 @@ class RouterPhase0Test(unittest.TestCase):
                 self.assertEqual(patcher(patched), patched)
                 self.assertIn(marker, patched)
                 compile(patched, relative, "exec")
+
+    def test_cron_failure_guard_persists_backoff_and_blocks_at_three(self) -> None:
+        conn = sqlite3.connect(":memory:", isolation_level=None)
+        conn.row_factory = sqlite3.Row
+        conn.executescript(
+            """
+            CREATE TABLE cron_jobs(
+                id INTEGER PRIMARY KEY,
+                cron_id TEXT NOT NULL UNIQUE,
+                name TEXT NOT NULL,
+                agent_id TEXT NOT NULL,
+                user_id INTEGER NOT NULL,
+                schedule_spec TEXT NOT NULL,
+                prompt TEXT NOT NULL,
+                session_key TEXT NOT NULL,
+                model TEXT,
+                fresh_thread INTEGER NOT NULL DEFAULT 0,
+                enabled INTEGER NOT NULL DEFAULT 1,
+                task_type TEXT NOT NULL DEFAULT 'text',
+                mcp_servers TEXT NOT NULL DEFAULT '[]',
+                last_run_at INTEGER,
+                last_status TEXT,
+                last_error TEXT,
+                consecutive_failures INTEGER NOT NULL DEFAULT 0,
+                next_retry_at INTEGER,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            );
+            """
+        )
+        conn.execute(
+            "INSERT INTO cron_jobs("
+            "id,cron_id,name,agent_id,user_id,schedule_spec,prompt,session_key,"
+            "created_at,updated_at"
+            ") VALUES (1,'cron-1','Briefing','agent-1',1,'cron:0 9 * * *','Prompt',"
+            "'agent-1:dashboard:1:dm',1,1)"
+        )
+
+        repo_module = types.SimpleNamespace(
+            DatabasePool=object,
+            DEFAULT_CRON_TASK_TYPE="text",
+            CronTaskType=str,
+            default_cron_name=lambda prompt, _: "Task",
+            normalize_cron_task_type=lambda value: value,
+            require_cron_task_type=lambda value: value,
+            UNSET=object(),
+            DbRow=dict,
+            bool_int=int,
+            map_rows=lambda rows, row_type: [row_type.from_row(row) for row in rows],
+            now_ts=lambda: 100,
+            partial_updates=lambda fields: (
+                [f"{column} = ?" for column, value in fields if value is not None],
+                [value for _, value in fields if value is not None],
+            ),
+        )
+        repo = types.ModuleType("octop.infra.db.repos.cron")
+        repo.__dict__.update(repo_module.__dict__)
+        pool_module = types.ModuleType("octop.infra.db.pool")
+        pool_module.DatabasePool = object
+        base_module = types.ModuleType("octop.infra.db.repos._base")
+        base_module.__dict__.update(repo_module.__dict__)
+        task_type_module = types.ModuleType("octop.infra.cron.task_type")
+        task_type_module.__dict__.update(repo_module.__dict__)
+        package_modules = {
+            "octop": types.ModuleType("octop"),
+            "octop.infra": types.ModuleType("octop.infra"),
+            "octop.infra.cron": types.ModuleType("octop.infra.cron"),
+            "octop.infra.db": types.ModuleType("octop.infra.db"),
+            "octop.infra.db.repos": types.ModuleType("octop.infra.db.repos"),
+            "octop.infra.db.pool": pool_module,
+            "octop.infra.db.repos._base": base_module,
+            "octop.infra.cron.task_type": task_type_module,
+            "octop.infra.db.repos.cron": repo,
+        }
+
+        class FakePool:
+            def __init__(self, connection: sqlite3.Connection) -> None:
+                self.connection = connection
+
+            @contextmanager
+            def connect(self):
+                yield self.connection
+
+            @contextmanager
+            def transaction(self):
+                self.connection.execute("BEGIN IMMEDIATE")
+                try:
+                    yield self.connection
+                    self.connection.execute("COMMIT")
+                except Exception:
+                    self.connection.execute("ROLLBACK")
+                    raise
+
+        with patch.dict(sys.modules, package_modules):
+            exec(
+                compile(
+                    patch_cron_repo_source(
+                        (Path(__file__).with_name("cron_repo_fixture.py")).read_text(
+                            encoding="utf-8"
+                        )
+                    ),
+                    "infra/db/repos/cron.py",
+                    "exec",
+                ),
+                repo.__dict__,
+            )
+            cron_repo = repo.CronJobRepo(FakePool(conn))
+            row = cron_repo.get("cron-1")
+            self.assertEqual(row.consecutive_failures, 0)
+            self.assertIsNone(row.next_retry_at)
+
+            for expected_failures, expected_retry_at, expected_enabled in (
+                (1, 160, 1),
+                (2, 400, 1),
+                (3, None, 0),
+            ):
+                failures, retry_at, blocked = cron_repo.record_failure(
+                    "cron-1",
+                    ts=100,
+                    status="error",
+                    error="boom",
+                    backoff_seconds=(60, 300, 1800),
+                    failure_limit=3,
+                )
+                self.assertEqual((failures, retry_at, blocked),
+                                 (expected_failures, expected_retry_at,
+                                  expected_failures >= 3))
+                row = cron_repo.get("cron-1")
+                self.assertEqual(row.consecutive_failures, expected_failures)
+                self.assertEqual(row.next_retry_at, expected_retry_at)
+                self.assertEqual(bool(row.enabled), bool(expected_enabled))
+
+            cron_repo.finish_run(
+                "cron-1",
+                ts=200,
+                status="ok",
+                error=None,
+                next_retry_at=None,
+            )
+            row = cron_repo.get("cron-1")
+            self.assertEqual(row.consecutive_failures, 0)
+            self.assertIsNone(row.next_retry_at)
+            self.assertEqual(row.last_status, "ok")
+            self.assertEqual(row.to_public_dict()["consecutive_failures"], 0)
+
+            source = Path(__file__).with_name("cron_repo_fixture.py").read_text(
+                encoding="utf-8"
+            )
+            self.assertEqual(
+                patch_cron_repo_source(source),
+                patch_cron_repo_source(patch_cron_repo_source(source)),
+            )
+        conn.close()
+
+    def test_cron_delivery_keeps_empty_mcp_and_marks_automated_turn(self) -> None:
+        source = (
+            "class CronDeliveryCommand:\n"
+            "    mcp_servers: tuple[str, ...]\n"
+            "async def deliver(self):\n"
+            "        row = self._agent_manager.get_row(command.agent_id)\n"
+            "        default_model = (row.default_model if row is not None else None) or None\n"
+            "        if is_team_agent(row):\n"
+            "            servers: list[str] = []\n"
+            "        else:\n"
+            "            servers = [name.strip() for name in command.mcp_servers if name.strip()]\n"
+            "            extra_defaults = self._agent_manager.default_mcp_servers(command.agent_id)\n"
+            "            if servers:\n"
+            "                servers = (\n"
+            "                    self._agent_manager.merge_turn_mcp_servers(\n"
+            "                        session.user_id,\n"
+            "                        servers,\n"
+            "                        apply_defaults=False,\n"
+            "                        extra_defaults=extra_defaults,\n"
+            "                    )\n"
+            "                    or []\n"
+            "                )\n"
+            "            else:\n"
+            "                servers = (\n"
+            "                    self._agent_manager.merge_turn_mcp_servers(\n"
+            "                        session.user_id,\n"
+            "                        None,\n"
+            "                        apply_defaults=True,\n"
+            "                        extra_defaults=extra_defaults,\n"
+            "                    )\n"
+            "                    or []\n"
+            "                )\n"
+            "        if servers:\n"
+            '            request["mcp_servers"] = servers\n'
+        )
+        patched = patch_cron_delivery_source(source)
+        self.assertIn("servers = []", patched)
+        self.assertIn('request_marker["octop_cron_delivery"] = True', patched)
+        self.assertNotIn("apply_defaults=True", patched)
+        self.assertEqual(patch_cron_delivery_source(patched), patched)
+        compile(patched, "infra/cron/delivery.py", "exec")
 
 
 if __name__ == "__main__":

@@ -9,6 +9,7 @@ from octop.infra.memory.mobile_diaries import DIARY_VERSION, list_memory_diaries
 
 
 TARGET_DAY = datetime.now(UTC).date() - timedelta(days=1)
+PREVIOUS_DAY = TARGET_DAY - timedelta(days=1)
 
 
 @dataclass
@@ -43,6 +44,40 @@ class FakeMemory:
             ),
         ]
         self.digests = {}
+
+    def add_previous_day(self) -> None:
+        self.events.extend(
+            [
+                Event(
+                    id="u0",
+                    session_id="thread-memory-diary",
+                    timestamp=datetime(
+                        PREVIOUS_DAY.year,
+                        PREVIOUS_DAY.month,
+                        PREVIOUS_DAY.day,
+                        2,
+                        0,
+                        tzinfo=UTC,
+                    ),
+                    event_type="user_message",
+                    content="昨天先试了按 Episode 汇总，但技术工作几乎都被过滤掉了。",
+                ),
+                Event(
+                    id="a0",
+                    session_id="thread-memory-diary",
+                    timestamp=datetime(
+                        PREVIOUS_DAY.year,
+                        PREVIOUS_DAY.month,
+                        PREVIOUS_DAY.day,
+                        2,
+                        1,
+                        tzinfo=UTC,
+                    ),
+                    event_type="assistant_message",
+                    content="记录了 Episode 过滤技术任务的问题，准备改成完整会话日记。",
+                ),
+            ]
+        )
 
     def list_raw(self, **kwargs):
         return list(reversed(self.events))
@@ -83,17 +118,42 @@ class FakeLLM:
 
 def main() -> None:
     memory = FakeMemory()
+    memory.add_previous_day()
     result = list_memory_diaries(memory, FakeLLM(), {"days": 7, "refresh": True})
     assert result["generated"] is True
-    assert len(result["items"]) == 1
+    # A model that returns only one day must not silently drop the other day.
+    assert len(result["items"]) == 2
     item = result["items"][0]
     assert item["period_key"] == TARGET_DAY.isoformat()
     assert item["growth"].startswith("我学会了")
+    assert result["items"][1]["period_key"] == PREVIOUS_DAY.isoformat()
+    assert result["items"][1]["summary"]
     assert memory.digests[TARGET_DAY.isoformat()].llm_version == DIARY_VERSION
 
     cached = list_memory_diaries(memory, None, {"days": 7, "refresh": False})
     assert cached["generated"] is False
     assert cached["items"][0]["title"] == "把日记改成真正的每日复盘"
+
+    # A partial refresh must not replace an existing good diary with fallback text.
+    previous = memory.digests[PREVIOUS_DAY.isoformat()]
+    previous_payload = json.loads(previous.markdown)
+    previous_payload["title"] = "保留这一天的成稿"
+    previous.markdown = json.dumps(previous_payload, ensure_ascii=False)
+    refreshed = list_memory_diaries(memory, FakeLLM(), {"days": 7, "refresh": True})
+    by_day = {entry["period_key"]: entry for entry in refreshed["items"]}
+    assert by_day[PREVIOUS_DAY.isoformat()]["title"] == "保留这一天的成稿"
+
+    # A newly active day is generated on the next normal open, without pull-to-refresh.
+    memory_with_gap = FakeMemory()
+    first = list_memory_diaries(memory_with_gap, FakeLLM(), {"days": 7, "refresh": False})
+    assert first["generated"] is True
+    memory_with_gap.add_previous_day()
+    filled = list_memory_diaries(memory_with_gap, FakeLLM(), {"days": 7, "refresh": False})
+    assert filled["generated"] is True
+    assert {entry["period_key"] for entry in filled["items"]} == {
+        TARGET_DAY.isoformat(),
+        PREVIOUS_DAY.isoformat(),
+    }
     print("memory diary tests passed")
 
 

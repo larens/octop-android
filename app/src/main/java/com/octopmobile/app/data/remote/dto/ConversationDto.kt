@@ -80,6 +80,19 @@ data class ConversationEventDto(
 )
 
 @Serializable
+data class RoleCardDto(
+    @SerialName("agent_id") val agentId: String = "",
+    @SerialName("display_name") val displayName: String = "",
+    val scope: String = "",
+    @SerialName("allowed_tools") val allowedTools: List<String> = emptyList(),
+    @SerialName("allowed_sources") val allowedSources: List<String> = emptyList(),
+    val forbidden: List<String> = emptyList(),
+    @SerialName("output_contract") val outputContract: String = "",
+    @SerialName("default_model") val defaultModel: String? = null,
+    val workspace: String? = null,
+)
+
+@Serializable
 data class DispatchPlanItemDto(
     @SerialName("plan_item_id") val planItemId: String,
     val key: String,
@@ -90,6 +103,7 @@ data class DispatchPlanItemDto(
     @SerialName("worker_role") val workerRole: String = "research",
     @SerialName("worker_agent_id") val workerAgentId: String? = null,
     @SerialName("worker_agent_name") val workerAgentName: String? = null,
+    @SerialName("role_card") val roleCard: RoleCardDto = RoleCardDto(),
     @SerialName("depends_on") val dependsOn: List<String> = emptyList(),
     val status: String,
     @SerialName("estimated_tokens") val estimatedTokens: Long = 0,
@@ -101,6 +115,18 @@ data class DispatchPlanItemDto(
     @SerialName("attempt_count") val attemptCount: Int = 0,
     @SerialName("last_progress_at") val lastProgressAt: Long? = null,
     @SerialName("result_summary") val resultSummary: String = "",
+    @SerialName("acceptance_criteria") val acceptanceCriteria: String = "",
+    @SerialName("evidence_required") val evidenceRequired: List<String> = emptyList(),
+    @SerialName("evidence_refs") val evidenceRefs: List<String> = emptyList(),
+    @SerialName("acceptance_status") val acceptanceStatus: String = "pending",
+    @SerialName("acceptance_note") val acceptanceNote: String = "",
+    @SerialName("verified_at") val verifiedAt: Long? = null,
+    @SerialName("verified_by") val verifiedBy: String? = null,
+    @SerialName("worker_outcome") val workerOutcome: String = "done",
+    @SerialName("handoff_role") val handoffRole: String = "",
+    @SerialName("handoff_reason") val handoffReason: String = "",
+    @SerialName("handoff_status") val handoffStatus: String = "none",
+    @SerialName("handoff_plan_id") val handoffPlanId: String? = null,
 )
 
 @Serializable
@@ -144,6 +170,11 @@ data class DispatchPlanDto(
     @SerialName("context_pack_id") val contextPackId: String? = null,
     val objective: String,
     val status: String,
+    @SerialName("acceptance_status") val acceptanceStatus: String = "pending",
+    @SerialName("verified_at") val verifiedAt: Long? = null,
+    @SerialName("verified_item_count") val verifiedItemCount: Int = 0,
+    @SerialName("succeeded_item_count") val succeededItemCount: Int = 0,
+    @SerialName("pending_acceptance_count") val pendingAcceptanceCount: Int = 0,
     val version: Int,
     @SerialName("plan_hash") val planHash: String,
     @SerialName("estimated_tokens") val estimatedTokens: Long,
@@ -189,6 +220,13 @@ data class AssignDispatchPlanBody(
     @SerialName("plan_version") val planVersion: Int,
     @SerialName("plan_hash") val planHash: String,
     val assignments: List<PlanAssignmentBody>,
+)
+
+@Serializable
+data class VerifyPlanItemBody(
+    val decision: String,
+    val note: String = "",
+    @SerialName("evidence_refs") val evidenceRefs: List<String> = emptyList(),
 )
 
 @Serializable

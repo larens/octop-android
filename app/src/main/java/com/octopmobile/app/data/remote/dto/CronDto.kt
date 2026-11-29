@@ -36,6 +36,7 @@ data class CronJobDto(
     @SerialName("last_status") val lastStatus: String? = null,
     @SerialName("agent_id") val agentId: String? = null,
     @SerialName("last_error") val lastError: String? = null,
+    @SerialName("consecutive_failures") val consecutiveFailures: Int = 0,
 )
 
 /** `POST /api/agents/{agent_id}/cron` 的请求体（`CronCreateBody`）。`null` 字段不会进请求体。 */

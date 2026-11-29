@@ -229,7 +229,10 @@ def _fallback_summary(source_day: dict[str, Any]) -> tuple[str, str]:
             content = str(excerpt.get("content") or "").strip()
             if not content:
                 continue
-            first_line = re.sub(r"\s+", " ", content).strip()
+            first_line = re.sub(r"https?://\S+", "", content)
+            first_line = re.sub(r"\s+", " ", first_line).strip(" -—:：")
+            if not first_line:
+                continue
             if len(first_line) > 180:
                 first_line = first_line[:180].rstrip() + "…"
             if excerpt.get("role") == "user":
@@ -244,6 +247,24 @@ def _fallback_summary(source_day: dict[str, Any]) -> tuple[str, str]:
         paragraphs.append("协作过程中，我整理并推进了：" + "；".join(agent_lines[-2:]) + "。")
     paragraphs.append("这一天可用的会话记录还不够完整，先保留一条可回看的工作线索。")
     return "\n\n".join(paragraphs), "需要从更完整的会话里继续提炼今天的判断和工作方式。"
+
+
+def _llm_diaries(llm: Any, source_days: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    prompt = _PROMPT.format(
+        days_json=json.dumps(source_days, ensure_ascii=False, indent=2),
+    )
+    try:
+        raw_output = llm.call_llm(
+            prompt,
+            tier="heavy",
+            temperature=0.25,
+            max_tokens=12_000,
+            response_format="json",
+        )
+        return _parse_diaries(raw_output, source_days)
+    except (LLMClientError, ValueError, TypeError, json.JSONDecodeError):
+        logger.warning("daily diary LLM generation failed; using fallback", exc_info=True)
+        return []
 
 
 def _parse_diaries(
@@ -290,34 +311,58 @@ def _generate(
     llm: Any,
     *,
     days: int,
+    source_days: list[dict[str, Any]] | None = None,
+    existing_days: set[str] | None = None,
 ) -> list[dict[str, Any]]:
-    source_days, _grouped = _source_days(memory, days=days)
+    if source_days is None:
+        source_days, _grouped = _source_days(memory, days=days)
     if not source_days:
         return []
+    known_days = existing_days or set()
 
     entries: list[dict[str, Any]] = []
     if llm is not None:
-        prompt = _PROMPT.format(
-            days_json=json.dumps(source_days, ensure_ascii=False, indent=2),
-        )
-        try:
-            raw_output = llm.call_llm(
-                prompt,
-                tier="heavy",
-                temperature=0.25,
-                max_tokens=12_000,
-                response_format="json",
-            )
-            entries = _parse_diaries(raw_output, source_days)
-        except (LLMClientError, ValueError, TypeError, json.JSONDecodeError):
-            logger.warning("daily diary LLM generation failed; using fallback", exc_info=True)
-            entries = []
+        entries = _llm_diaries(llm, source_days)
+        missing = [
+            day
+            for day in source_days
+            if day["date"] not in {entry["date"] for entry in entries}
+            and day["date"] not in known_days
+        ]
+        if entries and missing:
+            # A long batch can come back truncated or with only the newest day.
+            # One focused retry is cheaper than permanently storing fallback text.
+            retried = _llm_diaries(llm, missing)
+            covered = {entry["date"] for entry in entries}
+            entries.extend(entry for entry in retried if entry["date"] not in covered)
     else:
         logger.warning("daily diary LLM is unavailable; using fallback")
 
     if not entries:
         entries = []
         for source_day in source_days:
+            if source_day["date"] in known_days:
+                continue
+            summary, growth = _fallback_summary(source_day)
+            entries.append(
+                {
+                    "date": source_day["date"],
+                    "title": "",
+                    "summary": summary,
+                    "growth": growth,
+                    "emotion": "reflective",
+                    "source_count": source_day["event_count"],
+                    "session_count": source_day["session_count"],
+                }
+            )
+    else:
+        # The model sometimes returns only the newest day for a multi-day refresh.
+        # Never drop a day that has conversation material just because the batch
+        # response was partial; fill the gap with the deterministic fallback.
+        covered = {entry["date"] for entry in entries}
+        for source_day in source_days:
+            if source_day["date"] in covered or source_day["date"] in known_days:
+                continue
             summary, growth = _fallback_summary(source_day)
             entries.append(
                 {
@@ -378,15 +423,32 @@ def _cached(memory: Any, *, days: int, limit: int) -> list[dict[str, Any]]:
 
 
 def list_memory_diaries(memory: Any, llm: Any, params: dict[str, Any]) -> dict[str, Any]:
-    """Return cached daily diaries, generating them on first use or refresh."""
+    """Return cached daily diaries, generating missing days on open or refresh."""
     days = _clamp_int(params.get("days"), default=7, minimum=1, maximum=30)
     limit = _clamp_int(params.get("limit"), default=60, minimum=1, maximum=90)
     refresh = bool(params.get("refresh", False))
 
     items = _cached(memory, days=days, limit=limit)
+    source_days, _grouped = _source_days(memory, days=days)
+    cached_days = {
+        str(item.get("period_key") or item.get("date") or "")
+        for item in items
+    }
+    requested_days = (
+        source_days
+        if refresh
+        else [day for day in source_days if day["date"] not in cached_days]
+    )
+
     generated = False
-    if not items or refresh:
-        generated_entries = _generate(memory, llm, days=days)
+    if requested_days:
+        generated_entries = _generate(
+            memory,
+            llm,
+            days=days,
+            source_days=requested_days,
+            existing_days=cached_days,
+        )
         generated = bool(generated_entries)
         if generated_entries:
             items = _cached(memory, days=days, limit=limit)

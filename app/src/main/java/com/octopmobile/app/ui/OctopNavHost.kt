@@ -128,7 +128,11 @@ fun OctopNavHost(
                     navController.navigate(Routes.chat(agentId, threadId))
                 },
                 onOpenWorkbenchTab = { tab ->
+                    // 底部栏切栏是回到工作台，不是再压一层工作台。先清掉当前 chat
+                    // （以及下面的旧工作台），再按目标栏重建一个；否则从历史会话点
+                    // 「会话」会叠出第二个工作台，返回键还会回到刚离开的会话。
                     navController.navigate(Routes.threads(tab.routeValue())) {
+                        popUpTo(Routes.THREADS_PATTERN) { inclusive = true }
                         launchSingleTop = true
                     }
                 },

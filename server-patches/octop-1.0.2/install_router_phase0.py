@@ -106,7 +106,7 @@ CRON_JOB_OLD = """\
             target=self._cron_id,
         )
 """
-CRON_JOB_NEW = """\
+CRON_JOB_PRE_RECOVERY = """\
     async def run(self, *, raise_on_error: bool = False) -> None:
         from octop.infra.metrics import METRICS  # noqa: PLC0415
 
@@ -182,6 +182,220 @@ CRON_JOB_NEW = """\
             target=self._cron_id,
         )
 """
+CRON_JOB_NEW = """\
+    async def run(self, *, raise_on_error: bool = False) -> None:
+        from octop.infra.metrics import METRICS  # noqa: PLC0415
+
+        METRICS.inc("cron_runs_total")
+        ts = int(time.time())
+        previous = self._cron_repo.get(self._cron_id)
+        blocked = (
+            previous is not None
+            and not bool(previous.enabled)
+            and int(previous.consecutive_failures or 0) >= CRON_FAILURE_LIMIT
+        )
+        if blocked:
+            logger.warning("cron job %s is blocked after %s consecutive failures", self._cron_id, previous.consecutive_failures)
+            self._audit_repo.write(
+                actor=ACTOR_SYSTEM,
+                action="cron.run_blocked_failures",
+                target=self._cron_id,
+                payload=str(previous.last_error or "repeated failures"),
+            )
+            return
+        budget_lease = None
+        if self._budget_gate is not None:
+            try:
+                budget_lease = self._budget_gate.start(
+                    surface="cron",
+                    agent_id=self._agent_id,
+                    user_id=self._user_id,
+                    source_id=self._cron_id,
+                )
+            except Exception as exc:
+                METRICS.inc("cron_errors_total")
+                err = str(exc)
+                logger.warning("cron job %s blocked by router budget: %s", self._cron_id, err)
+                self._cron_repo.record_run(
+                    self._cron_id,
+                    ts=ts,
+                    status="error",
+                    error=err,
+                )
+                self._audit_repo.write(
+                    actor=ACTOR_SYSTEM,
+                    action="cron.run_blocked",
+                    target=self._cron_id,
+                    payload=err,
+                )
+                if raise_on_error:
+                    raise
+                return
+
+        try:
+            result = await self._delivery_service.deliver(
+                CronDeliveryCommand(
+                    cron_id=self._cron_id,
+                    cron_name=self._name,
+                    agent_id=self._agent_id,
+                    user_id=self._user_id,
+                    session_key=self._session_key,
+                    prompt=self._prompt,
+                    fresh_thread=self._fresh_thread,
+                    task_type=self._task_type,
+                    model=self._model,
+                    mcp_servers=tuple(self._mcp_servers),
+                    budget_lease=budget_lease,
+                )
+            )
+        except Exception as exc:
+            METRICS.inc("cron_errors_total")
+            logger.exception("cron job %s failed", self._cron_id)
+            err = str(exc)
+            if budget_lease is not None:
+                budget_lease.finish(failed=True)
+            self._cron_repo.record_run(
+                self._cron_id,
+                ts=ts,
+                status="error",
+                error=err,
+            )
+            self._audit_repo.write(
+                actor=ACTOR_SYSTEM,
+                action="cron.run_failed",
+                target=self._cron_id,
+                payload=err,
+            )
+            if raise_on_error:
+                raise
+            return
+        if budget_lease is not None:
+            budget_lease.finish(
+                actual_tokens=int((result or {}).get("total_tokens", 0) or 0),
+                failed=False,
+            )
+        self._cron_repo.record_run(
+            self._cron_id,
+            ts=ts,
+            status="ok",
+            error=None,
+        )
+        self._audit_repo.write(
+            actor=ACTOR_SYSTEM,
+            action="cron.run_ok",
+            target=self._cron_id,
+        )
+"""
+CRON_JOB_RECOVERY = """\
+    async def run(
+        self,
+        *,
+        raise_on_error: bool = False,
+        force: bool = False,
+    ) -> None:
+        from octop.infra.metrics import METRICS  # noqa: PLC0415
+
+        METRICS.inc("cron_runs_total")
+        ts = int(time.time())
+        previous = self._cron_repo.get(self._cron_id)
+        blocked = (
+            previous is not None
+            and not bool(previous.enabled)
+            and int(previous.consecutive_failures or 0) >= CRON_FAILURE_LIMIT
+        )
+        if blocked:
+            logger.warning(
+                "cron job %s is blocked after %s consecutive failures",
+                self._cron_id,
+                previous.consecutive_failures,
+            )
+            self._audit_repo.write(
+                actor=ACTOR_SYSTEM,
+                action="cron.run_blocked_failures",
+                target=self._cron_id,
+                payload=str(previous.last_error or "repeated failures"),
+            )
+            return
+        retry_at = int(previous.next_retry_at or 0) if previous is not None else 0
+        if not force and ts < retry_at:
+            logger.info(
+                "cron job %s retry backoff active until %s",
+                self._cron_id,
+                retry_at,
+            )
+            return
+        budget_lease = None
+        if self._budget_gate is not None:
+            try:
+                budget_lease = self._budget_gate.start(
+                    surface="cron",
+                    agent_id=self._agent_id,
+                    user_id=self._user_id,
+                    source_id=self._cron_id,
+                )
+            except Exception as exc:
+                METRICS.inc("cron_errors_total")
+                err = str(exc)
+                logger.warning(
+                    "cron job %s blocked by router budget: %s",
+                    self._cron_id,
+                    err,
+                )
+                self.record_run(ts=ts, status="error", error=err)
+                self._audit_repo.write(
+                    actor=ACTOR_SYSTEM,
+                    action="cron.run_blocked",
+                    target=self._cron_id,
+                    payload=err,
+                )
+                if raise_on_error:
+                    raise
+                return
+
+        try:
+            result = await self._delivery_service.deliver(
+                CronDeliveryCommand(
+                    cron_id=self._cron_id,
+                    cron_name=self._name,
+                    agent_id=self._agent_id,
+                    user_id=self._user_id,
+                    session_key=self._session_key,
+                    prompt=self._prompt,
+                    fresh_thread=self._fresh_thread,
+                    task_type=self._task_type,
+                    model=self._model,
+                    mcp_servers=tuple(self._mcp_servers),
+                    budget_lease=budget_lease,
+                )
+            )
+        except Exception as exc:
+            METRICS.inc("cron_errors_total")
+            logger.exception("cron job %s failed", self._cron_id)
+            err = str(exc)
+            if budget_lease is not None:
+                budget_lease.finish(failed=True)
+            self.record_run(ts=ts, status="error", error=err)
+            self._audit_repo.write(
+                actor=ACTOR_SYSTEM,
+                action="cron.run_failed",
+                target=self._cron_id,
+                payload=err,
+            )
+            if raise_on_error:
+                raise
+            return
+        if budget_lease is not None:
+            budget_lease.finish(
+                actual_tokens=int((result or {}).get("total_tokens", 0) or 0),
+                failed=False,
+            )
+        self.record_run(ts=ts, status="ok", error=None)
+        self._audit_repo.write(
+            actor=ACTOR_SYSTEM,
+            action="cron.run_ok",
+            target=self._cron_id,
+        )
+"""
 
 
 def patch_source(source: str) -> str:
@@ -234,14 +448,162 @@ def patch_chat_turn_source(source: str) -> str:
 
 
 def patch_cron_manager_source(source: str) -> str:
-    if "budget_gate=RouterBudgetGate(" in source:
+    if "budget_gate=RouterBudgetGate(" not in source:
+        if CRON_MAKE_JOB_OLD not in source:
+            raise RuntimeError("cron manager _make_job anchor not found")
+        source = source.replace(CRON_MAKE_JOB_OLD, CRON_MAKE_JOB_NEW, 1)
+    if "reset_failures(cron_id)" not in source:
+        anchor = "            self._repos.cron_repo.update(cron_id, **repo_kwargs)\n"
+        if anchor not in source:
+            raise RuntimeError("cron manager update anchor not found")
+        source = source.replace(
+            anchor,
+            anchor
+            + "            if enabled_bool is True:\n"
+            + "                self._repos.cron_repo.reset_failures(cron_id)\n",
+            1,
+        )
+    run_anchor = "            await self._make_job(row).run(raise_on_error=raise_on_error)\n"
+    if run_anchor in source and "run(raise_on_error=raise_on_error, force=force)" not in source:
+        source = source.replace(
+            run_anchor,
+            "            await self._make_job(row).run(\n"
+            "                raise_on_error=raise_on_error,\n"
+            "                force=force,\n"
+            "            )\n",
+            1,
+        )
+    return source
+
+
+def patch_cron_repo_source(source: str) -> str:
+    if "consecutive_failures: int" not in source or "next_retry_at: int | None" not in source:
+        row_anchor = "    last_error: str | None\n"
+        if row_anchor not in source:
+            raise RuntimeError("cron repo row field anchor not found")
+        source = source.replace(
+            row_anchor,
+            row_anchor
+            + "    consecutive_failures: int\n"
+            + "    next_retry_at: int | None\n",
+            1,
+        )
+        source = source.replace(
+            '            last_error=r["last_error"],\n',
+            '            last_error=r["last_error"],\n'
+            '            consecutive_failures=int(r["consecutive_failures"] or 0),\n'
+            '            next_retry_at=(\n'
+            '                int(r["next_retry_at"])\n'
+            '                if r["next_retry_at"] is not None\n'
+            '                else None\n'
+            '            ),\n',
+            1,
+        )
+        source = source.replace(
+            '            out["last_error"] = self.last_error\n',
+            '            out["last_error"] = self.last_error\n',
+            1,
+        )
+        source = source.replace(
+            '            "last_status": self.last_status,\n'
+            '        }\n',
+            '            "last_status": self.last_status,\n'
+            '            "consecutive_failures": self.consecutive_failures,\n'
+            '        }\n',
+            1,
+        )
+    if "def record_failure" in source:
         return source
-    if CRON_MAKE_JOB_OLD not in source:
-        raise RuntimeError("cron manager _make_job anchor not found")
-    return source.replace(CRON_MAKE_JOB_OLD, CRON_MAKE_JOB_NEW, 1)
+    anchor = '''\
+    def mark_missed(self, cron_id: str) -> None:
+'''
+    methods = '''\
+    def finish_run(
+        self,
+        cron_id: str,
+        *,
+        ts: int,
+        status: str,
+        error: str | None,
+        next_retry_at: int | None,
+    ) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE cron_jobs SET last_run_at = ?, last_status = ?, last_error = ?, "
+                "consecutive_failures = 0, next_retry_at = ?, updated_at = ? "
+                "WHERE cron_id = ?",
+                (ts, status, error, next_retry_at, now_ts(), cron_id),
+            )
+
+    def record_failure(
+        self,
+        cron_id: str,
+        *,
+        ts: int,
+        status: str,
+        error: str | None,
+        backoff_seconds: tuple[int, ...],
+        failure_limit: int,
+    ) -> tuple[int, int | None, bool]:
+        with self._db.transaction() as conn:
+            row = conn.execute(
+                "SELECT consecutive_failures FROM cron_jobs WHERE cron_id = ?",
+                (cron_id,),
+            ).fetchone()
+            if row is None:
+                return 0, None, False
+            failures = int(row["consecutive_failures"] or 0) + 1
+            blocked = failures >= failure_limit
+            next_retry_at = (
+                None
+                if blocked
+                else ts + backoff_seconds[min(failures - 1, len(backoff_seconds) - 1)]
+            )
+            conn.execute(
+                "UPDATE cron_jobs SET last_run_at = ?, last_status = ?, last_error = ?, "
+                "consecutive_failures = ?, next_retry_at = ?, "
+                "enabled = CASE WHEN ? THEN 0 ELSE enabled END, updated_at = ? "
+                "WHERE cron_id = ?",
+                (
+                    ts,
+                    status,
+                    error,
+                    failures,
+                    next_retry_at,
+                    int(blocked),
+                    now_ts(),
+                    cron_id,
+                ),
+            )
+        return failures, next_retry_at, blocked
+
+    def reset_failures(self, cron_id: str) -> None:
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE cron_jobs SET consecutive_failures = 0, next_retry_at = NULL, "
+                "updated_at = ? "
+                "WHERE cron_id = ?",
+                (now_ts(), cron_id),
+            )
+
+'''
+    if anchor not in source:
+        raise RuntimeError("cron repo status methods anchor not found")
+    return source.replace(anchor, methods + anchor, 1)
 
 
 def patch_cron_job_source(source: str) -> str:
+    if "CRON_FAILURE_LIMIT = 3" not in source:
+        anchor = "logger = logging.getLogger(__name__)\n"
+        if anchor not in source:
+            raise RuntimeError("cron job logger anchor not found")
+        source = source.replace(
+            anchor,
+            anchor
+            + "\nCRON_FAILURE_LIMIT = 3\n"
+            + "RETRY_BACKOFF_SECONDS = (60, 300, 1800)\n",
+            1,
+        )
     if "budget_gate: Any | None = None" not in source:
         source = source.replace(
             "        audit_repo: AuditRepo,\n    ) -> None:\n",
@@ -264,10 +626,66 @@ def patch_cron_job_source(source: str) -> str:
             "            audit_repo=audit_repo,\n            budget_gate=budget_gate,\n        )\n",
             1,
         )
-    if "budget_lease.finish(" not in source:
-        if CRON_JOB_OLD not in source:
+    if CRON_JOB_RECOVERY not in source:
+        if CRON_JOB_OLD in source:
+            source = source.replace(CRON_JOB_OLD, CRON_JOB_RECOVERY, 1)
+        elif CRON_JOB_PRE_RECOVERY in source:
+            source = source.replace(CRON_JOB_PRE_RECOVERY, CRON_JOB_RECOVERY, 1)
+        elif CRON_JOB_NEW in source:
+            source = source.replace(CRON_JOB_NEW, CRON_JOB_RECOVERY, 1)
+        else:
             raise RuntimeError("cron job run anchor not found")
-        source = source.replace(CRON_JOB_OLD, CRON_JOB_NEW, 1)
+    if "def record_run" not in source:
+        record_run_method = '''\
+
+    def record_run(
+        self,
+        *,
+        ts: int,
+        status: str,
+        error: str | None,
+    ) -> None:
+        if status == "ok":
+            self._cron_repo.finish_run(
+                self._cron_id,
+                ts=ts,
+                status=status,
+                error=None,
+                next_retry_at=None,
+            )
+            return
+        failures, next_retry_at, blocked = self._cron_repo.record_failure(
+            self._cron_id,
+            ts=ts,
+            status=status,
+            error=error,
+            backoff_seconds=RETRY_BACKOFF_SECONDS,
+            failure_limit=CRON_FAILURE_LIMIT,
+        )
+        if blocked:
+            logger.warning(
+                "cron job %s blocked after %s consecutive failures",
+                self._cron_id,
+                failures,
+            )
+'''
+        source = source.replace(
+            "    async def run(\n"
+            "        self,\n"
+            "        *,\n"
+            "        raise_on_error: bool = False,\n"
+            "        force: bool = False,\n"
+            "    ) -> None:\n",
+            record_run_method
+            + "\n"
+            + "    async def run(\n"
+            + "        self,\n"
+            + "        *,\n"
+            + "        raise_on_error: bool = False,\n"
+            + "        force: bool = False,\n"
+            + "    ) -> None:\n",
+            1,
+        )
     if (
         "from typing import TYPE_CHECKING\n" not in source
         and "from typing import TYPE_CHECKING, Any\n" not in source
@@ -290,6 +708,26 @@ def patch_cron_delivery_source(source: str) -> str:
         source = source.replace(
             anchor,
             anchor + "    budget_lease: Any | None = None\n",
+            1,
+        )
+    empty_defaults = (
+        "            else:\n"
+        "                servers = (\n"
+        "                    self._agent_manager.merge_turn_mcp_servers(\n"
+        "                        session.user_id,\n"
+        "                        None,\n"
+        "                        apply_defaults=True,\n"
+        "                        extra_defaults=extra_defaults,\n"
+        "                    )\n"
+        "                    or []\n"
+        "                )\n"
+    )
+    if empty_defaults in source:
+        source = source.replace(
+            empty_defaults,
+            "            else:\n"
+            "                # Protocol: an explicit empty list disables default MCP.\n"
+            "                servers = []\n",
             1,
         )
     if "nonlocal delivery_result" not in source:
@@ -410,6 +848,30 @@ def patch_cron_delivery_source(source: str) -> str:
                 "    ) -> dict[str, Any]:\n",
                 1,
             )
+    if 'request_marker["octop_cron_delivery"] = True' not in source:
+        anchor = (
+            "        row = self._agent_manager.get_row(command.agent_id)\n"
+            "        default_model = (row.default_model if row is not None else None) or None\n"
+        )
+        if anchor not in source:
+            raise RuntimeError("cron delivery request marker anchor not found")
+        source = source.replace(
+            anchor,
+            "        row = self._agent_manager.get_row(command.agent_id)\n"
+            "        default_model = (row.default_model if row is not None else None) or None\n",
+            1,
+        )
+        assignment = '        if servers:\n            request["mcp_servers"] = servers\n'
+        if assignment not in source:
+            raise RuntimeError("cron delivery MCP request assignment anchor not found")
+        source = source.replace(
+            assignment,
+            assignment
+            + '        request_marker = request.get("configurable") or {}\n'
+            + '        request_marker["octop_cron_delivery"] = True\n'
+            + '        request["configurable"] = request_marker\n',
+            1,
+        )
     return source
 
 
@@ -722,6 +1184,7 @@ def main() -> None:
     cron_manager_path = site / "infra/cron/manager.py"
     cron_job_path = site / "infra/cron/job.py"
     cron_delivery_path = site / "infra/cron/delivery.py"
+    cron_repo_path = site / "infra/db/repos/cron.py"
     usage_repo_path = site / "infra/db/repos/usage.py"
     usage_record_path = site / "infra/gateway/process/usage_record.py"
     proactive_scheduler_path = site / "infra/proactive/scheduler.py"
@@ -735,6 +1198,9 @@ def main() -> None:
             cron_manager_path.read_text(encoding="utf-8")
         ),
         cron_job_path: patch_cron_job_source(cron_job_path.read_text(encoding="utf-8")),
+        cron_repo_path: patch_cron_repo_source(
+            cron_repo_path.read_text(encoding="utf-8")
+        ),
         cron_delivery_path: patch_cron_delivery_source(
             cron_delivery_path.read_text(encoding="utf-8")
         ),

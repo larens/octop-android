@@ -160,6 +160,19 @@ class AutomationRepository(
      */
     suspend fun runNow(id: String): ApiResult<Unit> = api.runCronNow(agentId, id)
 
+    /** Manual recovery for a failed task; re-enables a blocked task before running it once. */
+    suspend fun retry(task: AutomationTaskEntity): ApiResult<Unit> {
+        val enabledResult = if (task.status == AutomationTaskStatus.BLOCKED) {
+            setEnabled(task.id, enabled = true)
+        } else {
+            ApiResult.Ok(Unit)
+        }
+        return when (enabledResult) {
+            is ApiResult.Failure -> enabledResult
+            is ApiResult.Ok -> runNow(task.id)
+        }
+    }
+
     suspend fun clear() {
         dao.deleteByAgent(agentId)
     }
@@ -199,11 +212,17 @@ private fun CronJobDto.toEntity(
         prompt = prompt,
         scheduleRule = trigger,
         scopeRef = sessionKey,
-        status = if (enabled) AutomationTaskStatus.ACTIVE else AutomationTaskStatus.PAUSED,
+        status = when {
+            consecutiveFailures >= AUTOMATION_FAILURE_LIMIT && !enabled ->
+                AutomationTaskStatus.BLOCKED
+            enabled -> AutomationTaskStatus.ACTIVE
+            else -> AutomationTaskStatus.PAUSED
+        },
         lastRunAt = lastRunMillis,
         lastStatus = lastStatus,
         lastError = lastError,
-        nextRunAt = if (enabled) {
+        consecutiveFailures = consecutiveFailures.coerceAtLeast(0),
+        nextRunAt = if (enabled && consecutiveFailures < AUTOMATION_FAILURE_LIMIT) {
             ScheduleRules.nextRunAt(ScheduleRules.parse(trigger), now, lastRunMillis)
         } else {
             null
@@ -214,3 +233,4 @@ private fun CronJobDto.toEntity(
 
 /** 用 prompt 首行当标题时的截断长度。 */
 private const val TITLE_FALLBACK_LIMIT = 60
+private const val AUTOMATION_FAILURE_LIMIT = 3

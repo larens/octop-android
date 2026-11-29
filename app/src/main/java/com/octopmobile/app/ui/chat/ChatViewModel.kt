@@ -569,6 +569,76 @@ class ChatViewModel(
         }
     }
 
+    fun verifyPlanItem(
+        planItemId: String,
+        decision: String,
+        note: String = "",
+        evidenceRefs: List<String> = emptyList(),
+    ) {
+        val repo = mainConversationRepository ?: return
+        val plan = _dispatchPlan.value ?: return
+        if (_dispatchPlanBusy.value) return
+        _dispatchPlanBusy.value = true
+        viewModelScope.launch {
+            when (
+                val result = repo.verifyDispatchPlanItem(
+                    planId = plan.planId,
+                    planItemId = planItemId,
+                    decision = decision,
+                    note = note,
+                    evidenceRefs = evidenceRefs,
+                )
+            ) {
+                is ApiResult.Ok -> {
+                    _dispatchPlan.value = result.value
+                    repo.refreshTasks()
+                    repo.refreshEvents()
+                }
+
+                is ApiResult.Failure -> _notice.value = ChatNotice.Failure(result.error)
+            }
+            _dispatchPlanBusy.value = false
+        }
+    }
+
+    fun acceptPlanHandoff(planItemId: String) {
+        val repo = mainConversationRepository ?: return
+        val plan = _dispatchPlan.value ?: return
+        if (_dispatchPlanBusy.value) return
+        _dispatchPlanBusy.value = true
+        viewModelScope.launch {
+            when (val result = repo.acceptDispatchPlanHandoff(plan.planId, planItemId)) {
+                is ApiResult.Ok -> {
+                    _dispatchPlan.value = result.value
+                    repo.refreshTasks()
+                    repo.refreshEvents()
+                }
+
+                is ApiResult.Failure -> _notice.value = ChatNotice.Failure(result.error)
+            }
+            _dispatchPlanBusy.value = false
+        }
+    }
+
+    fun rejectPlanHandoff(planItemId: String) {
+        val repo = mainConversationRepository ?: return
+        val plan = _dispatchPlan.value ?: return
+        if (_dispatchPlanBusy.value) return
+        _dispatchPlanBusy.value = true
+        viewModelScope.launch {
+            when (val result = repo.rejectDispatchPlanHandoff(plan.planId, planItemId)) {
+                is ApiResult.Ok -> {
+                    _dispatchPlan.value = result.value
+                    repo.refreshTasks()
+                    repo.refreshEvents()
+                }
+
+                is ApiResult.Failure -> _notice.value = ChatNotice.Failure(result.error)
+            }
+            _dispatchPlanBusy.value = false
+        }
+    }
+
     private fun decideDispatchPlan(approve: Boolean) {
         val repo = mainConversationRepository ?: return
         val plan = _dispatchPlan.value ?: return

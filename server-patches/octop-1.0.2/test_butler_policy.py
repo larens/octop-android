@@ -19,9 +19,13 @@ from octop.infra.agents.butler import (
 )
 from octop.infra.agents.middleware.butler_tools import ButlerToolsMiddleware
 from install_butler_dispatch import (
+    BUTLER_CALL,
+    MIDDLEWARE_ANCHOR,
     MCP_TEAM_ANCHOR,
+    METHOD_ANCHOR,
     MODE_ANCHOR,
     MODE_CLEAR_OLD,
+    patch_manager_source,
     patch_processor_source,
 )
 from router_phase0_shadow import _maybe_propose_auto_plan
@@ -138,6 +142,38 @@ class ButlerProcessorPatchTest(unittest.TestCase):
         self.assertIn('mode = "craft"', patched)
         self.assertIn('if mode in ("ask", "plan") or butler_turn:', patched)
         self.assertEqual(patch_processor_source(patched), patched)
+
+
+class ButlerManagerPatchTest(unittest.TestCase):
+    def test_existing_butler_config_preserves_mcp_servers(self) -> None:
+        source = (
+            "class Manager:\n"
+            "    def apply(self):\n"
+            f"{BUTLER_CALL}"
+            "    def _apply_butler_config(self, cfg, row):\n"
+            "        updates = {}\n"
+            '        if "mcp_server_configs" in _HARNESS_AGENT_CONFIG_FIELDS:\n'
+            '            updates["mcp_server_configs"] = {}\n'
+            "        return replace(cfg, **updates)\n"
+            f"{METHOD_ANCHOR}"
+            "        return cfg\n"
+            "    def middleware(self):\n"
+            "        agent_middleware = [\n"
+            f"{MIDDLEWARE_ANCHOR}"
+            "    def sync(self):\n"
+            "        if is_team_agent(self.get_row(agent_id)):\n"
+            "            disabled = set(host_tools_disabled(disabled))\n"
+            "        self.sync_tools_disabled(agent_id, disabled)\n"
+        )
+
+        patched = patch_manager_source(source)
+
+        self.assertNotIn(
+            'updates["mcp_server_configs"] = {}',
+            patched[patched.index("def _apply_butler_config"):patched.index(METHOD_ANCHOR)],
+        )
+        self.assertEqual(patch_manager_source(patched), patched)
+        compile(patched, "manager.py", "exec")
 
 
 class _Worker:

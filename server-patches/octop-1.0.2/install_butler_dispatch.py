@@ -50,8 +50,6 @@ BUTLER_METHODS = '''\
             updates["tools_disabled"] = butler_tools_disabled(
                 frozenset(getattr(cfg, "tools_disabled", ()) or ())
             )
-        if "mcp_server_configs" in _HARNESS_AGENT_CONFIG_FIELDS:
-            updates["mcp_server_configs"] = {}
         if "skills_dir" in _HARNESS_AGENT_CONFIG_FIELDS:
             updates["skills_dir"] = None
         if "tools" in _HARNESS_AGENT_CONFIG_FIELDS:
@@ -60,6 +58,11 @@ BUTLER_METHODS = '''\
             updates["subagents_auto_load"] = False
         return replace(cfg, **updates) if updates else cfg
 
+'''
+
+OLD_BUTLER_MCP_CLEAR = '''\
+        if "mcp_server_configs" in _HARNESS_AGENT_CONFIG_FIELDS:
+            updates["mcp_server_configs"] = {}
 '''
 
 MIDDLEWARE_ANCHOR = "            OctopUiOffloadMiddleware(),\n        ]\n"
@@ -111,10 +114,19 @@ MODE_CLEAR_OLD = '''\
             request.pop("mcp_servers", None)
             request["skills"] = []
 '''
-MODE_CLEAR_NEW = '''\
+MODE_CLEAR_CURRENT = '''\
         if mode in ("ask", "plan") or butler_turn:
             request.pop("mcp_servers", None)
             request["skills"] = []
+'''
+MODE_CLEAR_NEW = '''\
+        if mode in ("ask", "plan") or butler_turn:
+            request_config = request.get("configurable")
+            if not isinstance(request_config, dict) or request_config.get(
+                "octop_cron_delivery"
+            ) is not True:
+                request.pop("mcp_servers", None)
+                request["skills"] = []
 '''
 
 SYNC_OLD = (
@@ -143,6 +155,13 @@ def patch_manager_source(source: str) -> str:
         if METHOD_ANCHOR not in source:
             raise RuntimeError("Octop 1.0.2 team-host method anchor not found")
         source = source.replace(METHOD_ANCHOR, BUTLER_METHODS + METHOD_ANCHOR, 1)
+    method_start = source.find("    def _apply_butler_config(")
+    method_end = source.find("\n    def ", method_start + 1)
+    if method_start >= 0 and method_end > method_start:
+        method_source = source[method_start:method_end]
+        repaired_method = method_source.replace(OLD_BUTLER_MCP_CLEAR, "", 1)
+        if repaired_method != method_source:
+            source = source[:method_start] + repaired_method + source[method_end:]
     if "ButlerToolsMiddleware()" not in source:
         if MIDDLEWARE_ANCHOR not in source:
             raise RuntimeError("Octop 1.0.2 middleware list anchor not found")
@@ -155,15 +174,17 @@ def patch_manager_source(source: str) -> str:
 
 
 def patch_processor_source(source: str) -> str:
-    if "is_butler_agent(agent_id, butler_settings(settings_repo))" not in source:
+    if "automated_cron_turn" not in source:
         if MCP_TEAM_ANCHOR not in source:
             raise RuntimeError("Octop 1.0.2 processor MCP anchor not found")
-        source = source.replace(MCP_TEAM_ANCHOR, MCP_TEAM_ANCHOR + MCP_BUTLER_ADDITION, 1)
+        source = source.replace(MCP_TEAM_ANCHOR, MCP_TEAM_ANCHOR, 1)
     if "butler_turn = False" not in source:
         if MODE_ANCHOR not in source:
             raise RuntimeError("Octop 1.0.2 processor mode anchor not found")
         source = source.replace(MODE_ANCHOR, MODE_ANCHOR + MODE_ADDITION, 1)
-    if MODE_CLEAR_OLD in source:
+    if MODE_CLEAR_CURRENT in source:
+        source = source.replace(MODE_CLEAR_CURRENT, MODE_CLEAR_NEW, 1)
+    elif MODE_CLEAR_OLD in source:
         source = source.replace(MODE_CLEAR_OLD, MODE_CLEAR_NEW, 1)
     elif MODE_CLEAR_NEW not in source:
         raise RuntimeError("Octop 1.0.2 processor mode-clear anchor not found")

@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.octopmobile.app.R
+import com.octopmobile.app.data.db.AutomationTaskEntity
+import com.octopmobile.app.data.db.AutomationTaskStatus
 import com.octopmobile.app.data.db.ConversationTaskEntity
 import com.octopmobile.app.data.db.ConversationTaskStatus
 import com.octopmobile.app.data.db.MemoryItemEntity
@@ -77,6 +79,7 @@ fun TodayPane(
     onOpenMemory: () -> Unit,
     onProcessMobileSignal: (String, String?) -> Unit,
     onNeedsLogin: () -> Unit,
+    onOpenTasks: () -> Unit,
 ) {
     val viewModel: ThreadsViewModel = viewModel(factory = ThreadsViewModel.Factory)
     val memoryViewModel: MemoryViewModel = viewModel(factory = MemoryViewModel.Factory)
@@ -85,6 +88,7 @@ fun TodayPane(
     val threads by viewModel.threads.collectAsStateWithLifecycle()
     val memories by memoryViewModel.items.collectAsStateWithLifecycle()
     val todayCards by todayViewModel.cards.collectAsStateWithLifecycle()
+    val automationTasks by todayViewModel.automationTasks.collectAsStateWithLifecycle()
     val mainConversation by todayViewModel.mainConversation.collectAsStateWithLifecycle()
     val conversationTasks by todayViewModel.conversationTasks.collectAsStateWithLifecycle()
     val todayState = todayViewModel.uiState
@@ -150,6 +154,12 @@ fun TodayPane(
     val upcomingSummary = remember(upcomingCards, nowMillis) {
         upcomingCalendarSummary(upcomingCards, nowMillis)
     }
+    val automationFailures = remember(automationTasks, nowMillis) {
+        automationTasks.filter { task ->
+            task.status == AutomationTaskStatus.BLOCKED ||
+                isRecentAutomationFailure(task, nowMillis)
+        }
+    }
     // 全新账号第一次进来时这一页没有任何区块可画，以前会剩一个只有标题的白屏。
     val nothingToShow = currentCards.isEmpty() &&
         upcomingCards.isEmpty() &&
@@ -159,6 +169,7 @@ fun TodayPane(
         activeTasks.isEmpty() &&
         recentMemory.isEmpty() &&
         completedReview.isEmpty() &&
+        automationFailures.isEmpty() &&
         conversationHighlights.isEmpty() &&
         updateHighlights.isEmpty()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -233,6 +244,17 @@ fun TodayPane(
                         EmptyCard(
                             title = stringResource(R.string.today_agent_cards_unavailable),
                             body = todayState.error.asText(),
+                        )
+                    }
+                }
+
+                if (automationFailures.isNotEmpty()) {
+                    item(key = "today-automation-failures") {
+                        TodayAutomationFailureCard(
+                            tasks = automationFailures,
+                            busyIds = todayState.automationRetryBusy,
+                            onRetry = todayViewModel::retryAutomation,
+                            onViewTasks = onOpenTasks,
                         )
                     }
                 }
@@ -464,6 +486,103 @@ fun TodayPane(
         )
     }
 }
+
+@Composable
+private fun TodayAutomationFailureCard(
+    tasks: List<AutomationTaskEntity>,
+    busyIds: Set<String>,
+    onRetry: (AutomationTaskEntity) -> Unit,
+    onViewTasks: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Text(
+                text = stringResource(R.string.today_automation_failure_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.today_automation_failure_count,
+                    tasks.size,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(8.dp))
+            tasks.take(TODAY_AUTOMATION_FAILURE_LIMIT).forEach { task ->
+                val blocked = task.status == AutomationTaskStatus.BLOCKED
+                Text(
+                    text = stringResource(
+                        if (blocked) R.string.today_automation_failure_blocked
+                        else R.string.today_automation_failure_attempt,
+                        task.title,
+                        task.consecutiveFailures,
+                        task.lastError ?: "",
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 3.dp),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (blocked) {
+                            stringResource(
+                                R.string.today_automation_failure_blocked_status,
+                            )
+                        } else {
+                            stringResource(
+                                R.string.today_automation_failure_attempt_status,
+                                task.consecutiveFailures,
+                                (AUTOMATION_FAILURE_LIMIT - task.consecutiveFailures)
+                                    .coerceAtLeast(1),
+                            )
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    TextButton(
+                        enabled = task.id !in busyIds,
+                        onClick = { onRetry(task) },
+                    ) {
+                        Text(
+                            if (task.id in busyIds) {
+                                stringResource(R.string.tasks_retrying)
+                            } else {
+                                stringResource(R.string.tasks_retry_now)
+                            },
+                        )
+                    }
+                }
+            }
+            if (tasks.size > TODAY_AUTOMATION_FAILURE_LIMIT) {
+                Text(
+                    text = stringResource(
+                        R.string.today_automation_failure_more,
+                        tasks.size - TODAY_AUTOMATION_FAILURE_LIMIT,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = onViewTasks) {
+                Text(stringResource(R.string.today_automation_failure_view_tasks))
+            }
+        }
+    }
+}
+
+private const val TODAY_AUTOMATION_FAILURE_LIMIT = 3
+private const val AUTOMATION_FAILURE_LIMIT = 3
 
 private fun feedbackMessage(feedbackType: String?): Int? = when (feedbackType) {
     TodayFeedbackType.USEFUL -> R.string.today_feedback_confirmation_useful

@@ -603,6 +603,9 @@ class ChatRepository(
             is ServerEvent.TurnStarted -> {
                 currentTurnId = event.turnId
                 _turnActive.value = true
+                // 回合一开始就落一条空的流式行，让界面立即出现「进行中 + 耗时」。过去要等到
+                // 第一个 reasoning/token/tool 事件才有气泡，模型冷启动时用户会误以为没有响应。
+                persist(ensureLive(), MessageStatus.STREAMING, force = true)
                 // 新回合开始 = 上一张确认卡已经处理完（可能是续跑后再次挂起，随后会再推一帧）。
                 _hitl.value = null
                 // 上一轮的「中止」意图到此为止：它能生效的时机只有它自己那一轮的 `turn.ended`

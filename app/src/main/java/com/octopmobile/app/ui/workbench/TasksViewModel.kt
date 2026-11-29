@@ -39,6 +39,7 @@ import com.octopmobile.app.ui.appContainer
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +69,7 @@ data class TasksUiState(
     /** 一次性提示（同步或后台写操作失败）。 */
     val notice: ApiError? = null,
     val naturalTaskCompleted: Boolean = false,
+    val automationDeleted: Boolean = false,
     val naturalTaskError: ApiError? = null,
     val processingNaturalTask: Boolean = false,
     val needsLogin: Boolean = false,
@@ -79,6 +81,7 @@ data class TasksUiState(
     val taskApprovals: List<TaskApprovalDto> = emptyList(),
     val approvalBusy: Set<String> = emptySet(),
     val taskActionBusy: Set<String> = emptySet(),
+    val automationActionBusy: Set<String> = emptySet(),
     val mainThreadId: String? = null,
     val artifacts: List<ArtifactWorkbenchItem> = emptyList(),
     val artifactPreview: ArtifactPreview? = null,
@@ -214,6 +217,53 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
 
     fun dismissNaturalTask() {
         uiState = uiState.copy(naturalTaskError = null)
+    }
+
+    fun retryAutomation(task: AutomationTaskEntity) {
+        val baseUrl = host.value ?: return
+        val id = agentId.value ?: return
+        if (task.id in uiState.automationActionBusy) return
+        viewModelScope.launch {
+            uiState = uiState.copy(automationActionBusy = uiState.automationActionBusy + task.id)
+            val repository = container.automationRepository(baseUrl, id)
+            val result = repository.retry(task)
+            if (result is ApiResult.Failure) {
+                uiState = uiState.copy(
+                    notice = result.error,
+                    needsLogin = result.error.isUnauthorized,
+                )
+            } else {
+                delay(RETRY_POLL_INTERVAL_MILLIS)
+                val refreshResult = repository.refresh()
+                if (refreshResult is ApiResult.Failure) {
+                    uiState = uiState.copy(
+                        notice = refreshResult.error,
+                        needsLogin = refreshResult.error.isUnauthorized,
+                    )
+                }
+            }
+            uiState = uiState.copy(automationActionBusy = uiState.automationActionBusy - task.id)
+        }
+    }
+
+    fun deleteAutomation(task: AutomationTaskEntity) {
+        val baseUrl = host.value ?: return
+        val id = agentId.value ?: return
+        if (task.id in uiState.automationActionBusy) return
+        viewModelScope.launch {
+            uiState = uiState.copy(
+                automationActionBusy = uiState.automationActionBusy + task.id,
+                automationDeleted = false,
+            )
+            when (val result = container.automationRepository(baseUrl, id).delete(task.id)) {
+                is ApiResult.Ok -> uiState = uiState.copy(automationDeleted = true)
+                is ApiResult.Failure -> uiState = uiState.copy(
+                    notice = result.error,
+                    needsLogin = result.error.isUnauthorized,
+                )
+            }
+            uiState = uiState.copy(automationActionBusy = uiState.automationActionBusy - task.id)
+        }
     }
 
     fun approveTaskApproval(approval: TaskApprovalDto) = decideTaskApproval(approval, approve = true)
@@ -382,6 +432,10 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
         )
     }
 
+    fun consumeAutomationDeleted() {
+        uiState = uiState.copy(automationDeleted = false)
+    }
+
     private suspend fun loadConnectors(baseUrl: String) {
         uiState = when (val result = container.api(baseUrl).connectorInstances()) {
             is ApiResult.Ok -> uiState.copy(
@@ -483,6 +537,8 @@ class TasksViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     companion object {
+        private const val RETRY_POLL_INTERVAL_MILLIS = 2_000L
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer { TasksViewModel(appContainer()) }
         }

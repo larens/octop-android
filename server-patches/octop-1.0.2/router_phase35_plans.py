@@ -31,6 +31,8 @@ from octop.infra.conversation.service import (
     _row_value,
 )
 from octop.infra.conversation.shadow import classify_shadow_route
+from octop.infra.conversation.team_roster import normalize_role_card, resolve_role
+from octop.infra.conversation.worker_contract import report_from_capsule
 
 PLAN_STATUSES = frozenset(
     {
@@ -66,6 +68,24 @@ DEFAULT_ITEM_TOKEN_LIMIT = 128_000
 DEFAULT_BUDGET_EXTENSION_TOKENS = 64_000
 MAX_BUDGET_EXTENSIONS = 1
 MAX_TOTAL_ATTEMPTS = 5
+MAX_EVIDENCE_REFS = 20
+ACCEPTANCE_STATUSES = frozenset({"pending", "submitted", "verified", "rejected"})
+HANDOFF_STATUSES = frozenset({"none", "proposed", "accepted", "rejected"})
+
+
+def _bounded_list(value: Any, *, limit: int = 500) -> list[str]:
+    if isinstance(value, str):
+        value = value.splitlines()
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes)):
+        return []
+    out: list[str] = []
+    for raw in value:
+        text = _clip(str(raw or ""), limit)
+        if text and text not in out:
+            out.append(text)
+        if len(out) >= MAX_EVIDENCE_REFS:
+            break
+    return out
 
 
 def _setting_int(
@@ -96,6 +116,32 @@ def _canonical_hash(payload: Any) -> str:
         separators=(",", ":"),
     ).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
+
+
+def _hash_item(item: Mapping[str, Any]) -> dict[str, Any]:
+    payload = {
+        "key": item["key"],
+        "title": item["title"],
+        "objective": item["objective"],
+        "worker_role": item["worker_role"],
+        "worker_agent_id": item["worker_agent_id"],
+        "depends_on": list(item["depends_on"]),
+        "estimated_tokens": int(item["estimated_tokens"]),
+        "token_limit": int(item["token_limit"]),
+    }
+    if (
+        item.get("role_card")
+        or item.get("acceptance_criteria")
+        or item.get("evidence_required")
+    ):
+        payload.update(
+            {
+                "role_card": item.get("role_card") or {},
+                "acceptance_criteria": item.get("acceptance_criteria", ""),
+                "evidence_required": item.get("evidence_required", []),
+            }
+        )
+    return payload
 
 
 def _scope_remaining(
@@ -234,8 +280,9 @@ class DispatchPlanService:
                     "plan_item_id, plan_id, item_key, title, objective, worker_role, "
                     "worker_agent_id, worker_agent_name, depends_on_json, status, sort_order, "
                     "estimated_tokens, token_limit, estimated_cost_micros, cost_limit_micros, "
+                    "role_card_json, acceptance_criteria, evidence_required_json, "
                     "created_at, updated_at"
-                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         _new_id("planitem"),
                         plan_id,
@@ -254,6 +301,9 @@ class DispatchPlanService:
                         * config.cost_per_1k_tokens_micros
                         // 1_000,
                         item["token_limit"] * config.cost_per_1k_tokens_micros // 1_000,
+                        _json_text(item["role_card"], default={}),
+                        item["acceptance_criteria"],
+                        _json_text(item["evidence_required"], default=[]),
                         now,
                         now,
                     ),
@@ -496,12 +546,19 @@ class DispatchPlanService:
                     fallback_agent_id=agent_id,
                     user_id=int(user_id),
                 )
+                role_card = _json_value(
+                    _row_value(item_row, "role_card_json"), default={}
+                )
+                if isinstance(role_card, dict) and role_card:
+                    role_card["agent_id"] = worker_agent_id
                 conn.execute(
                     "UPDATE dispatch_plan_items SET worker_agent_id = ?, "
-                    "worker_agent_name = ?, updated_at = ? WHERE plan_item_id = ?",
+                    "worker_agent_name = ?, role_card_json = ?, updated_at = ? "
+                    "WHERE plan_item_id = ?",
                     (
                         worker_agent_id,
                         worker_agent_name,
+                        _json_text(role_card, default={}),
                         now,
                         str(_row_value(item_row, "plan_item_id")),
                     ),
@@ -600,7 +657,8 @@ class DispatchPlanService:
     def worker_budget_context(self, *, task_id: str) -> dict[str, Any] | None:
         with self._db.connect() as conn:
             row = conn.execute(
-                "SELECT i.*, p.conversation_id, p.trace_id, p.status AS plan_status "
+                "SELECT i.*, p.conversation_id, p.trace_id, p.status AS plan_status, "
+                "p.hard_token_limit "
                 "FROM dispatch_plan_items i "
                 "JOIN dispatch_plans p ON p.plan_id = i.plan_id "
                 "WHERE i.child_task_id = ?",
@@ -610,6 +668,20 @@ class DispatchPlanService:
                 return None
             used = self._task_actual_tokens(conn, task_id)
             token_limit = max(0, _int_value(row, "token_limit"))
+            plan_hard_limit = max(0, _int_value(row, "hard_token_limit"))
+            item_rows = conn.execute(
+                "SELECT child_task_id, actual_tokens FROM dispatch_plan_items "
+                "WHERE plan_id = ?",
+                (str(_row_value(row, "plan_id")),),
+            ).fetchall()
+            plan_used_tokens = sum(
+                max(
+                    _int_value(item, "actual_tokens"),
+                    self._task_actual_tokens(conn, str(_row_value(item, "child_task_id"))),
+                )
+                for item in item_rows
+            )
+            plan_remaining_tokens = max(0, plan_hard_limit - plan_used_tokens)
             depends_on = _json_value(
                 _row_value(row, "depends_on_json"), default=[]
             )
@@ -636,11 +708,16 @@ class DispatchPlanService:
             return {
                 "plan_id": str(_row_value(row, "plan_id")),
                 "plan_item_id": str(_row_value(row, "plan_item_id")),
+                "worker_role": str(_row_value(row, "worker_role") or ""),
                 "conversation_id": str(_row_value(row, "conversation_id")),
                 "trace_id": str(_row_value(row, "trace_id")),
                 "token_limit": token_limit,
                 "used_tokens": used,
                 "remaining_tokens": max(0, token_limit - used),
+                "plan_hard_token_limit": plan_hard_limit,
+                "plan_used_tokens": plan_used_tokens,
+                "plan_remaining_tokens": plan_remaining_tokens,
+                "attempt_token_limit": min(token_limit, plan_remaining_tokens),
                 "dependency_summaries": dependency_summaries,
             }
 
@@ -1026,10 +1103,298 @@ class DispatchPlanService:
         self._append_plan_event(result, "plan.progress", "executing")
         return result
 
+    def _load_item_row(
+        self,
+        conn: Any,
+        *,
+        plan_id: str,
+        plan_item_id: str,
+    ) -> Any:
+        row = conn.execute(
+            "SELECT * FROM dispatch_plan_items "
+            "WHERE plan_id = ? AND plan_item_id = ?",
+            (plan_id, plan_item_id),
+        ).fetchone()
+        if row is None:
+            raise NotFoundError("dispatch plan item not found")
+        return row
+
+    def verify_item(
+        self,
+        *,
+        agent_id: str,
+        user_id: int,
+        plan_id: str,
+        plan_item_id: str,
+        decision: str,
+        note: str = "",
+        evidence_refs: Sequence[str] = (),
+    ) -> dict[str, Any]:
+        """Record the user's acceptance decision for one completed step."""
+        if decision not in {"verified", "rejected"}:
+            raise RouterPhase0Error("decision must be verified or rejected")
+        with self._db.transaction() as conn:
+            self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            item = self._load_item_row(
+                conn,
+                plan_id=plan_id,
+                plan_item_id=plan_item_id,
+            )
+            if str(_row_value(item, "status")) != "succeeded":
+                raise InvalidTransitionError(
+                    "only a completed Worker step can be verified"
+                )
+            existing = _json_value(
+                _row_value(item, "evidence_refs_json"), default=[]
+            )
+            refs = _bounded_list([*(existing or []), *evidence_refs])
+            required = _json_value(
+                _row_value(item, "evidence_required_json"), default=[]
+            )
+            if (
+                decision == "verified"
+                and isinstance(required, list)
+                and required
+                and not refs
+            ):
+                raise RouterPhase0Error(
+                    "this step requires at least one evidence reference"
+                )
+            now = _now()
+            conn.execute(
+                "UPDATE dispatch_plan_items SET acceptance_status = ?, "
+                "acceptance_note = ?, evidence_refs_json = ?, verified_at = ?, "
+                "verified_by = ?, updated_at = ? WHERE plan_item_id = ?",
+                (
+                    decision,
+                    _clip(note, 2_000),
+                    _json_text(refs, default=[]),
+                    now,
+                    f"user:{int(user_id)}",
+                    now,
+                    plan_item_id,
+                ),
+            )
+            acceptance = self._refresh_plan_acceptance(conn, plan_id=plan_id)
+            updated = self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            result = self._plan_payload(conn, updated)
+        self._append_plan_event(
+            result,
+            "plan.item_verified" if decision == "verified" else "plan.item_rejected",
+            decision,
+            plan_item_id=plan_item_id,
+        )
+        if acceptance == "verified":
+            self._append_plan_event(result, "plan.accepted", "verified")
+        return result
+
+    def accept_handoff(
+        self,
+        *,
+        agent_id: str,
+        user_id: int,
+        plan_id: str,
+        plan_item_id: str,
+    ) -> dict[str, Any]:
+        """Turn a Worker's NEED_PEER request into a normal, approvable plan."""
+        with self._db.connect() as conn:
+            self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            item = self._load_item_row(
+                conn,
+                plan_id=plan_id,
+                plan_item_id=plan_item_id,
+            )
+            if str(_row_value(item, "handoff_status")) != "proposed":
+                raise InvalidTransitionError("this step has no pending handoff")
+            role = str(_row_value(item, "handoff_role") or "")
+            card = resolve_role(self._settings, role) or {}
+            handoff_agent_id = str(card.get("agent_id") or "")
+            if not handoff_agent_id:
+                raise RouterPhase0Error(
+                    f"no expert is assigned to handoff role: {role}"
+                )
+            capsule = _json_value(
+                _row_value(item, "handoff_capsule_json"), default={}
+            )
+            capsule = capsule if isinstance(capsule, Mapping) else {}
+            objective = str(
+                capsule.get("objective")
+                or capsule.get("reason")
+                or f"Continue the work as {role}"
+            )
+            title = str(capsule.get("title") or f"Handoff to {role}")
+            acceptance_criteria = str(
+                capsule.get("acceptance_criteria")
+                or _row_value(item, "acceptance_criteria", "")
+                or ""
+            )
+            evidence_required = _json_value(
+                _row_value(item, "evidence_required_json"), default=[]
+            )
+            plan_row = conn.execute(
+                "SELECT conversation_id, trace_id, context_pack_id "
+                "FROM dispatch_plans WHERE plan_id = ?",
+                (plan_id,),
+            ).fetchone()
+            assert plan_row is not None
+            conversation_id = str(_row_value(plan_row, "conversation_id"))
+            trace_id = str(_row_value(plan_row, "trace_id"))
+            context_pack_id = _row_value(plan_row, "context_pack_id")
+        handoff_plan = self.create_plan(
+            conversation_id=conversation_id,
+            trace_id=_clip(f"{trace_id}:handoff:{plan_item_id}", 200),
+            context_pack_id=(
+                str(context_pack_id) if context_pack_id is not None else None
+            ),
+            objective=objective,
+            items=[
+                {
+                    "key": "handoff",
+                    "title": title,
+                    "objective": objective,
+                    "worker_role": role,
+                    "worker_agent_id": handoff_agent_id,
+                    "depends_on": [],
+                    "acceptance_criteria": acceptance_criteria,
+                    "evidence_required": (
+                        evidence_required
+                        if isinstance(evidence_required, list)
+                        else []
+                    ),
+                }
+            ],
+        )
+        with self._db.transaction() as conn:
+            conn.execute(
+                "UPDATE dispatch_plan_items SET handoff_status = 'accepted', "
+                "handoff_plan_id = ?, updated_at = ? WHERE plan_item_id = ?",
+                (str(handoff_plan["plan_id"]), _now(), plan_item_id),
+            )
+            self._settle_handoff_acceptance(
+                conn,
+                plan_id=plan_id,
+                item=item,
+                user_id=user_id,
+                note="Handoff accepted",
+            )
+            source = self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            source_payload = self._plan_payload(conn, source)
+        self._append_plan_event(
+            source_payload,
+            "plan.handoff_accepted",
+            "executing",
+            plan_item_id=plan_item_id,
+        )
+        return handoff_plan
+
+    def reject_handoff(
+        self,
+        *,
+        agent_id: str,
+        user_id: int,
+        plan_id: str,
+        plan_item_id: str,
+    ) -> dict[str, Any]:
+        with self._db.transaction() as conn:
+            self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            item = self._load_item_row(
+                conn,
+                plan_id=plan_id,
+                plan_item_id=plan_item_id,
+            )
+            if str(_row_value(item, "handoff_status")) != "proposed":
+                raise InvalidTransitionError("this step has no pending handoff")
+            conn.execute(
+                "UPDATE dispatch_plan_items SET handoff_status = 'rejected', "
+                "updated_at = ? WHERE plan_item_id = ?",
+                (_now(), plan_item_id),
+            )
+            self._settle_handoff_acceptance(
+                conn,
+                plan_id=plan_id,
+                item=item,
+                user_id=user_id,
+                note="Handoff declined",
+            )
+            updated = self._load_plan_row(
+                conn,
+                plan_id=plan_id,
+                agent_id=agent_id,
+                user_id=int(user_id),
+            )
+            result = self._plan_payload(conn, updated)
+        self._append_plan_event(
+            result,
+            "plan.handoff_rejected",
+            "completed",
+            plan_item_id=plan_item_id,
+        )
+        return result
+
+    def _settle_handoff_acceptance(
+        self,
+        conn: Any,
+        *,
+        plan_id: str,
+        item: Any,
+        user_id: int,
+        note: str,
+    ) -> str:
+        """Close the source step when a NEED_PEER item had nothing to verify."""
+        if str(_row_value(item, "acceptance_status", "pending")) != "submitted":
+            return ""
+        criteria = str(_row_value(item, "acceptance_criteria", "") or "").strip()
+        required = _json_value(
+            _row_value(item, "evidence_required_json"), default=[]
+        )
+        if criteria or (isinstance(required, list) and required):
+            return ""
+        now = _now()
+        conn.execute(
+            "UPDATE dispatch_plan_items SET acceptance_status = 'verified', "
+            "acceptance_note = ?, verified_at = ?, verified_by = ?, updated_at = ? "
+            "WHERE plan_item_id = ?",
+            (
+                _clip(note, 2_000),
+                now,
+                f"user:{int(user_id)}",
+                now,
+                str(_row_value(item, "plan_item_id")),
+            ),
+        )
+        return self._refresh_plan_acceptance(conn, plan_id=plan_id)
+
     def on_worker_terminal(self, *, task_id: str) -> dict[str, Any] | None:
         with self._db.transaction() as conn:
             task = conn.execute(
-                "SELECT t.status, t.plan_id, i.plan_item_id "
+                "SELECT t.status, t.plan_id, i.plan_item_id, "
+                "i.acceptance_criteria, i.evidence_required_json, "
+                "i.evidence_refs_json, i.handoff_role, i.handoff_reason "
                 "FROM conversation_tasks t "
                 "LEFT JOIN dispatch_plan_items i ON i.child_task_id = t.task_id "
                 "WHERE t.task_id = ?",
@@ -1054,10 +1419,65 @@ class DispatchPlanService:
                 default={},
             )
             summary = str(capsule.get("result") or "") if isinstance(capsule, Mapping) else ""
+            report = report_from_capsule(
+                capsule if isinstance(capsule, Mapping) else {}
+            )
+            evidence_refs = _bounded_list(
+                [
+                    *(_json_value(_row_value(task, "evidence_refs_json"), default=[]) or []),
+                    *report["evidence_refs"],
+                ]
+            )
+            required_evidence = _json_value(
+                _row_value(task, "evidence_required_json"), default=[]
+            )
+            acceptance_criteria = str(
+                _row_value(task, "acceptance_criteria", "") or ""
+            ).strip()
+            acceptance_status = "pending"
+            if item_status == "succeeded":
+                acceptance_status = (
+                    "submitted"
+                    if acceptance_criteria
+                    or (isinstance(required_evidence, list) and required_evidence)
+                    or report["status"] == "need_peer"
+                    else "verified"
+                )
+            handoff_proposed = bool(
+                report["status"] == "need_peer" and report["next_role"]
+            )
+            handoff_capsule = (
+                {
+                    "next_role": report["next_role"],
+                    "reason": report["reason"],
+                    "note": report["note"],
+                    "title": report["title"],
+                    "objective": report["objective"],
+                    "evidence_refs": evidence_refs,
+                }
+                if handoff_proposed
+                else {}
+            )
             conn.execute(
                 "UPDATE dispatch_plan_items SET status = ?, result_summary = ?, "
-                "last_progress_at = ?, updated_at = ? WHERE child_task_id = ?",
-                (item_status, _clip(summary, 2_000), _now(), _now(), task_id),
+                "worker_outcome = ?, evidence_refs_json = ?, acceptance_status = ?, "
+                "handoff_role = ?, handoff_reason = ?, handoff_capsule_json = ?, "
+                "handoff_status = ?, last_progress_at = ?, updated_at = ? "
+                "WHERE child_task_id = ?",
+                (
+                    item_status,
+                    _clip(summary, 2_000),
+                    report["status"],
+                    _json_text(evidence_refs, default=[]),
+                    acceptance_status,
+                    report["next_role"] if handoff_proposed else "",
+                    report["reason"] if handoff_proposed else "",
+                    _json_text(handoff_capsule, default={}),
+                    "proposed" if handoff_proposed else "none",
+                    _now(),
+                    _now(),
+                    task_id,
+                ),
             )
             self._unlock_waiting_items(conn, plan_id=plan_id, now=_now())
             completed = self._finalize_if_done(conn, plan_id=plan_id)
@@ -1106,6 +1526,10 @@ class DispatchPlanService:
                 )
             token_limit = int(raw.get("token_limit") or config.run_tokens)
             token_limit = max(1_000, min(token_limit, max(1_000, config.run_tokens)))
+            worker_role = _clip(str(raw.get("worker_role") or "research"), 80)
+            role_card = normalize_role_card(
+                resolve_role(self._settings, worker_role) or {}
+            )
             depends_on = [
                 _clip(str(dep), 80)
                 for dep in (raw.get("depends_on") or [])
@@ -1114,23 +1538,34 @@ class DispatchPlanService:
             with self._db.connect() as conn:
                 worker_agent_id, worker_agent_name = _resolve_worker_agent(
                     conn,
-                    agent_id=str(raw.get("worker_agent_id") or ""),
+                    agent_id=str(
+                        raw.get("worker_agent_id")
+                        or role_card.get("agent_id")
+                        or ""
+                    ),
                     fallback_agent_id=fallback_agent_id,
                     user_id=user_id,
                 )
+            if worker_agent_id:
+                role_card["agent_id"] = worker_agent_id
             normalized.append(
                 {
                     "key": key,
                     "title": title,
                     "objective": objective,
-                    "worker_role": _clip(
-                        str(raw.get("worker_role") or "research"), 80
-                    ),
+                    "worker_role": worker_role,
                     "worker_agent_id": worker_agent_id,
                     "worker_agent_name": worker_agent_name,
                     "depends_on": list(dict.fromkeys(depends_on)),
                     "estimated_tokens": token_limit,
                     "token_limit": token_limit,
+                    "role_card": role_card,
+                    "acceptance_criteria": _clip(
+                        str(raw.get("acceptance_criteria") or ""), 2_000
+                    ),
+                    "evidence_required": _bounded_list(
+                        raw.get("evidence_required")
+                    ),
                 }
             )
             keys.add(key)
@@ -1180,37 +1615,36 @@ class DispatchPlanService:
                 "max_concurrency": int(max_concurrency),
                 "max_attempts_per_worker": int(max_attempts_per_worker),
                 "cost_per_1k_tokens_micros": int(cost_per_1k_tokens_micros),
-                "items": [
-                    {
-                        "key": item["key"],
-                        "title": item["title"],
-                        "objective": item["objective"],
-                        "worker_role": item["worker_role"],
-                        "worker_agent_id": item["worker_agent_id"],
-                        "depends_on": list(item["depends_on"]),
-                        "estimated_tokens": int(item["estimated_tokens"]),
-                        "token_limit": int(item["token_limit"]),
-                    }
-                    for item in items
-                ],
+                "items": [_hash_item(item) for item in items],
             }
         )
 
     def _hash_rows(self, conn: Any, plan_row: Any) -> str:
         rows = self._item_rows(conn, str(_row_value(plan_row, "plan_id")))
         items = [
-            {
-                "key": str(_row_value(row, "item_key")),
-                "title": str(_row_value(row, "title")),
-                "objective": str(_row_value(row, "objective")),
-                "worker_role": str(_row_value(row, "worker_role")),
-                "worker_agent_id": _row_value(row, "worker_agent_id"),
-                "depends_on": _json_value(
-                    _row_value(row, "depends_on_json"), default=[]
-                ),
-                "estimated_tokens": _int_value(row, "estimated_tokens"),
-                "token_limit": _int_value(row, "token_limit"),
-            }
+            _hash_item(
+                {
+                    "key": str(_row_value(row, "item_key")),
+                    "title": str(_row_value(row, "title")),
+                    "objective": str(_row_value(row, "objective")),
+                    "worker_role": str(_row_value(row, "worker_role")),
+                    "worker_agent_id": _row_value(row, "worker_agent_id"),
+                    "depends_on": _json_value(
+                        _row_value(row, "depends_on_json"), default=[]
+                    ),
+                    "estimated_tokens": _int_value(row, "estimated_tokens"),
+                    "token_limit": _int_value(row, "token_limit"),
+                    "role_card": _json_value(
+                        _row_value(row, "role_card_json"), default={}
+                    ),
+                    "acceptance_criteria": str(
+                        _row_value(row, "acceptance_criteria", "")
+                    ),
+                    "evidence_required": _json_value(
+                        _row_value(row, "evidence_required_json"), default=[]
+                    ),
+                }
+            )
             for row in rows
         ]
         return self._hash_plan(
@@ -1577,7 +2011,41 @@ class DispatchPlanService:
                 plan_id,
             ),
         )
+        self._refresh_plan_acceptance(conn, plan_id=plan_id)
         return event_type, status
+
+    def _refresh_plan_acceptance(self, conn: Any, *, plan_id: str) -> str:
+        rows = self._item_rows(conn, plan_id)
+        if not rows:
+            return "pending"
+        succeeded = [
+            row for row in rows if str(_row_value(row, "status")) == "succeeded"
+        ]
+        if any(
+            str(_row_value(row, "acceptance_status")) == "rejected" for row in rows
+        ):
+            acceptance = "rejected"
+        elif succeeded and all(
+            str(_row_value(row, "acceptance_status")) == "verified"
+            for row in succeeded
+        ):
+            acceptance = "verified"
+        elif any(
+            str(_row_value(row, "acceptance_status")) == "verified" for row in rows
+        ):
+            acceptance = "partial"
+        else:
+            acceptance = "pending"
+        conn.execute(
+            "UPDATE dispatch_plans SET acceptance_status = ?, verified_at = ? "
+            "WHERE plan_id = ?",
+            (
+                acceptance,
+                _now() if acceptance == "verified" else None,
+                plan_id,
+            ),
+        )
+        return acceptance
 
     def _settle_budget(
         self,
@@ -1755,6 +2223,40 @@ class DispatchPlanService:
                     "worker_role": str(_row_value(row, "worker_role")),
                     "worker_agent_id": _row_value(row, "worker_agent_id"),
                     "worker_agent_name": _row_value(row, "worker_agent_name"),
+                    "role_card": _json_value(
+                        _row_value(row, "role_card_json"), default={}
+                    ),
+                    "acceptance_criteria": str(
+                        _row_value(row, "acceptance_criteria", "")
+                    ),
+                    "evidence_required": _json_value(
+                        _row_value(row, "evidence_required_json"), default=[]
+                    ),
+                    "evidence_refs": _json_value(
+                        _row_value(row, "evidence_refs_json"), default=[]
+                    ),
+                    "acceptance_status": str(
+                        _row_value(row, "acceptance_status", "pending")
+                    ),
+                    "acceptance_note": str(
+                        _row_value(row, "acceptance_note", "")
+                    ),
+                    "verified_at": _row_value(row, "verified_at"),
+                    "verified_by": _row_value(row, "verified_by"),
+                    "worker_outcome": str(
+                        _row_value(row, "worker_outcome", "done")
+                    ),
+                    "handoff_role": str(_row_value(row, "handoff_role", "")),
+                    "handoff_reason": str(
+                        _row_value(row, "handoff_reason", "")
+                    ),
+                    "handoff_capsule": _json_value(
+                        _row_value(row, "handoff_capsule_json"), default={}
+                    ),
+                    "handoff_status": str(
+                        _row_value(row, "handoff_status", "none")
+                    ),
+                    "handoff_plan_id": _row_value(row, "handoff_plan_id"),
                     "depends_on": _json_value(
                         _row_value(row, "depends_on_json"), default=[]
                     ),
@@ -1783,6 +2285,17 @@ class DispatchPlanService:
         agent_id = str(_row_value(plan_row, "agent_id"))
         user_id = int(_row_value(plan_row, "user_id"))
         hard_tokens = _int_value(plan_row, "hard_token_limit")
+        succeeded_items = [
+            item for item in items if item["status"] == "succeeded"
+        ]
+        verified_items = [
+            item for item in items if item["acceptance_status"] == "verified"
+        ]
+        pending_acceptance = [
+            item
+            for item in succeeded_items
+            if item["acceptance_status"] in {"pending", "submitted"}
+        ]
         return {
             "plan_id": plan_id,
             "conversation_id": str(_row_value(plan_row, "conversation_id")),
@@ -1790,6 +2303,13 @@ class DispatchPlanService:
             "context_pack_id": _row_value(plan_row, "context_pack_id"),
             "objective": str(_row_value(plan_row, "objective")),
             "status": str(_row_value(plan_row, "status")),
+            "acceptance_status": str(
+                _row_value(plan_row, "acceptance_status", "pending")
+            ),
+            "verified_at": _row_value(plan_row, "verified_at"),
+            "verified_item_count": len(verified_items),
+            "succeeded_item_count": len(succeeded_items),
+            "pending_acceptance_count": len(pending_acceptance),
             "version": _int_value(plan_row, "version"),
             "plan_hash": str(_row_value(plan_row, "plan_hash")),
             "estimated_tokens": _int_value(plan_row, "estimated_tokens"),
@@ -1896,6 +2416,8 @@ class DispatchPlanService:
         plan: Mapping[str, Any],
         event_type: str,
         status: str,
+        *,
+        plan_item_id: str | None = None,
     ) -> None:
         payload = (
             self._compact_progress_payload(plan)
@@ -1909,6 +2431,7 @@ class DispatchPlanService:
             status=status,
             summary=str(plan.get("result_summary") or event_type.replace(".", " ")),
             plan_id=str(plan["plan_id"]),
+            plan_item_id=plan_item_id,
             payload=payload,
         )
 

@@ -111,6 +111,7 @@ data class ServerMemoryCacheEntity(
 object AutomationTaskStatus {
     const val ACTIVE = "active"
     const val PAUSED = "paused"
+    const val BLOCKED = "blocked"
 }
 
 @Entity(
@@ -136,6 +137,8 @@ data class AutomationTaskEntity(
     val lastStatus: String?,
     /** 服务端 `last_error`，失败时的原因摘要。 */
     val lastError: String?,
+    /** 连续失败次数；成功、恢复或手动重试后归零。 */
+    val consecutiveFailures: Int = 0,
     /** 本地按 [scheduleRule] 推算出来的下次执行时间，只用于展示。 */
     val nextRunAt: Long?,
     /** 服务端没有创建时间字段，本地首次见到它时记一次。 */

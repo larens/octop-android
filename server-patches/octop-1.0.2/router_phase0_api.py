@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, Literal, cast
 
 from fastapi import APIRouter, Depends, Query
-from pydantic import BaseModel, Field
-
 from octop.api.common.agent import require_agent_row
 from octop.api.deps import current_user, get_server
 from octop.infra.conversation.orchestrator import (
@@ -21,9 +20,11 @@ from octop.infra.conversation.service import (
     NotFoundError,
     RouterPhase0Error,
 )
+from octop.infra.conversation.team_roster import load_roster, save_role_cards
 from octop.infra.conversation.write_actions import WriteFeatureDisabledError
 from octop.infra.errors import ErrorCode, OctopError
 from octop.infra.gateway.threads import ThreadRegistry
+from pydantic import BaseModel, Field
 
 router = APIRouter()
 TaskStatus = Literal["open", "in_progress", "needs_user", "done", "failed", "cancelled", "expired"]
@@ -67,6 +68,29 @@ class PlanAssignmentBody(BaseModel):
 
 class AssignDispatchPlanBody(ApproveDispatchPlanBody):
     assignments: list[PlanAssignmentBody] = Field(min_length=1, max_length=4)
+
+
+class VerifyPlanItemBody(BaseModel):
+    decision: Literal["verified", "rejected"]
+    note: str = Field(default="", max_length=2_000)
+    evidence_refs: list[str] = Field(default_factory=list, max_length=20)
+
+
+class RoleCardBody(BaseModel):
+    role_key: str = Field(min_length=1, max_length=80)
+    agent_id: str = Field(default="", max_length=200)
+    display_name: str = Field(default="", max_length=80)
+    scope: str = Field(default="", max_length=1_000)
+    allowed_tools: list[str] = Field(default_factory=list, max_length=20)
+    allowed_sources: list[str] = Field(default_factory=list, max_length=20)
+    forbidden: list[str] = Field(default_factory=list, max_length=20)
+    output_contract: str = Field(default="", max_length=2_000)
+    default_model: str | None = Field(default=None, max_length=200)
+    workspace: str | None = Field(default=None, max_length=500)
+
+
+class TeamRosterBody(BaseModel):
+    roles: list[RoleCardBody] = Field(default_factory=list, max_length=24)
 
 
 class ProposeWriteTaskBody(BaseModel):
@@ -454,6 +478,131 @@ async def assign_dispatch_plan(
         )
     except Exception as exc:
         raise _plan_error(exc) from exc
+
+
+@router.post(
+    "/agents/{agent_id}/dispatch-plans/{plan_id}/items/{plan_item_id}/verify",
+    summary="Accept or reject one completed Worker step against its evidence",
+)
+async def verify_dispatch_plan_item(
+    agent_id: str,
+    plan_id: str,
+    plan_item_id: str,
+    body: VerifyPlanItemBody,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    try:
+        return _worker_service(server).dispatch_plans.verify_item(
+            agent_id=agent_id,
+            user_id=_effective_user_id(user, as_user),
+            plan_id=plan_id,
+            plan_item_id=plan_item_id,
+            decision=body.decision,
+            note=body.note,
+            evidence_refs=body.evidence_refs,
+        )
+    except Exception as exc:
+        raise _plan_error(exc) from exc
+
+
+@router.post(
+    "/agents/{agent_id}/dispatch-plans/{plan_id}/items/{plan_item_id}/handoff/accept",
+    summary="Turn a NEED_PEER result into a new approvable plan",
+)
+async def accept_dispatch_plan_handoff(
+    agent_id: str,
+    plan_id: str,
+    plan_item_id: str,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    try:
+        return _worker_service(server).dispatch_plans.accept_handoff(
+            agent_id=agent_id,
+            user_id=_effective_user_id(user, as_user),
+            plan_id=plan_id,
+            plan_item_id=plan_item_id,
+        )
+    except Exception as exc:
+        raise _plan_error(exc) from exc
+
+
+@router.post(
+    "/agents/{agent_id}/dispatch-plans/{plan_id}/items/{plan_item_id}/handoff/reject",
+    summary="Reject a Worker's NEED_PEER suggestion",
+)
+async def reject_dispatch_plan_handoff(
+    agent_id: str,
+    plan_id: str,
+    plan_item_id: str,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    try:
+        return _worker_service(server).dispatch_plans.reject_handoff(
+            agent_id=agent_id,
+            user_id=_effective_user_id(user, as_user),
+            plan_id=plan_id,
+            plan_item_id=plan_item_id,
+        )
+    except Exception as exc:
+        raise _plan_error(exc) from exc
+
+
+@router.get(
+    "/agents/{agent_id}/router/team-roster",
+    summary="Read the Router Team Roster and role cards",
+)
+async def get_team_roster(
+    agent_id: str,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    roster = load_roster(server.services.settings_repo)
+    return {
+        "roles": [
+            {"role_key": role, **card}
+            for role, card in sorted(roster.items())
+        ]
+    }
+
+
+@router.put(
+    "/agents/{agent_id}/router/team-roster",
+    summary="Replace the Router Team Roster and role cards",
+)
+async def put_team_roster(
+    agent_id: str,
+    body: TeamRosterBody,
+    as_user: int | None = None,
+    user: Any = Depends(current_user),
+    server: Any = Depends(get_server),
+) -> dict[str, Any]:
+    require_agent_row(agent_id, user=user, as_user=as_user, server=server)
+    cards = {
+        role.role_key: role.model_dump(exclude={"role_key"})
+        for role in body.roles
+    }
+    saved = save_role_cards(server.services.settings_repo, cards)
+    experts = {
+        role: card["agent_id"]
+        for role, card in saved.items()
+        if card.get("agent_id")
+    }
+    server.services.settings_repo.set(
+        "router.butler.experts",
+        json.dumps(experts, ensure_ascii=False, sort_keys=True),
+    )
+    return {"roles": [{"role_key": role, **card} for role, card in sorted(saved.items())]}
 
 
 @router.post(

@@ -35,7 +35,7 @@ import androidx.room.withTransaction
         ConversationTaskEntity::class,
         ConversationEventEntity::class,
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
 )
 abstract class OctopDatabase : RoomDatabase() {
@@ -393,6 +393,14 @@ abstract class OctopDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `automation_tasks` ADD COLUMN `consecutiveFailures` INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         fun get(context: Context): OctopDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -411,6 +419,7 @@ abstract class OctopDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
                 )
                     .build()
                     .also { instance = it }

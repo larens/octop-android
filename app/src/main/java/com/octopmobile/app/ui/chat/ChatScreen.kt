@@ -211,6 +211,7 @@ import com.octopmobile.app.ui.asText
 import com.octopmobile.app.ui.threads.ThreadsViewModel
 import com.octopmobile.app.ui.workbench.WorkbenchBottomBar
 import com.octopmobile.app.ui.workbench.WorkbenchTab
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.Json
@@ -644,6 +645,9 @@ fun ChatScreen(
                         onContinueDispatchPlanBudget = viewModel::continueDispatchPlanBudget,
                         onCancelDispatchPlan = viewModel::cancelDispatchPlan,
                         onDismissDispatchPlan = viewModel::dismissDispatchPlan,
+                        onVerifyPlanItem = viewModel::verifyPlanItem,
+                        onAcceptPlanHandoff = viewModel::acceptPlanHandoff,
+                        onRejectPlanHandoff = viewModel::rejectPlanHandoff,
                         taskApprovals = taskApprovals,
                         taskApprovalBusy = taskApprovalBusy,
                         onApproveTaskApproval = viewModel::approveTaskApproval,
@@ -694,9 +698,9 @@ fun ChatScreen(
                     // 输入框回到底部栏上方的初始位置。
                     WorkbenchBottomBar(
                         current = WorkbenchTab.CHATS,
-                        onSelect = { tab ->
-                            if (tab != WorkbenchTab.CHATS) onOpenWorkbenchTab(tab)
-                        },
+                        // 从历史会话等独立 chat 路由点回「会话」时也要回到主会话；
+                        // 常驻工作台里重复点当前栏只会再走一次同样的栏切换，不会弹新页。
+                        onSelect = onOpenWorkbenchTab,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(navHeightDp),
@@ -1622,6 +1626,9 @@ private fun ChatBottomBar(
     onContinueDispatchPlanBudget: () -> Unit,
     onCancelDispatchPlan: () -> Unit,
     onDismissDispatchPlan: () -> Unit,
+    onVerifyPlanItem: (String, String, String, List<String>) -> Unit,
+    onAcceptPlanHandoff: (String) -> Unit,
+    onRejectPlanHandoff: (String) -> Unit,
     onApproveTaskApproval: (TaskApprovalDto) -> Unit,
     onRejectTaskApproval: (TaskApprovalDto) -> Unit,
     onDismissRouterTaskResult: () -> Unit,
@@ -1679,6 +1686,9 @@ private fun ChatBottomBar(
                     onContinueBudget = onContinueDispatchPlanBudget,
                     onCancel = onCancelDispatchPlan,
                     onDismiss = onDismissDispatchPlan,
+                    onVerifyItem = onVerifyPlanItem,
+                    onAcceptHandoff = onAcceptPlanHandoff,
+                    onRejectHandoff = onRejectPlanHandoff,
                 )
                 Spacer(Modifier.height(6.dp))
             }
@@ -1971,9 +1981,13 @@ private fun DispatchPlanCard(
     onContinueBudget: () -> Unit,
     onCancel: () -> Unit,
     onDismiss: () -> Unit,
+    onVerifyItem: (String, String, String, List<String>) -> Unit,
+    onAcceptHandoff: (String) -> Unit,
+    onRejectHandoff: (String) -> Unit,
 ) {
     val budgetRequest = plan.budgetRequest
     var assignTarget by remember(plan.planId) { mutableStateOf<DispatchPlanItemDto?>(null) }
+    var verifyTarget by remember(plan.planId) { mutableStateOf<DispatchPlanItemDto?>(null) }
     var expanded by remember(plan.planId, budgetRequest?.requestId) {
         mutableStateOf(false)
     }
@@ -2121,6 +2135,22 @@ private fun DispatchPlanCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (plan.succeededItemCount > 0) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_dispatch_plan_acceptance_summary,
+                        plan.verifiedItemCount,
+                        plan.succeededItemCount,
+                        plan.pendingAcceptanceCount,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (plan.acceptanceStatus == "verified") {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
             if (plan.resultSummary.isUserFacingPlanSummary() && terminal) {
                 Text(
                     text = plan.resultSummary,
@@ -2167,6 +2197,9 @@ private fun DispatchPlanCard(
                             waitingForBudget = budgetRequest?.planItemId == item.planItemId,
                             canAssign = plan.status == "awaiting_approval" && !busy,
                             onAssign = { assignTarget = item },
+                            onVerify = { verifyTarget = item },
+                            onAcceptHandoff = { onAcceptHandoff(item.planItemId) },
+                            onRejectHandoff = { onRejectHandoff(item.planItemId) },
                         )
                     }
                 }
@@ -2284,6 +2317,16 @@ private fun DispatchPlanCard(
             },
         )
     }
+    verifyTarget?.let { item ->
+        PlanItemVerificationDialog(
+            item = item,
+            onDismiss = { verifyTarget = null },
+            onDecision = { decision, note, refs ->
+                onVerifyItem(item.planItemId, decision, note, refs)
+                verifyTarget = null
+            },
+        )
+    }
 }
 
 @Composable
@@ -2292,6 +2335,9 @@ private fun DispatchPlanItemRow(
     waitingForBudget: Boolean,
     canAssign: Boolean,
     onAssign: () -> Unit,
+    onVerify: () -> Unit,
+    onAcceptHandoff: () -> Unit,
+    onRejectHandoff: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -2382,6 +2428,118 @@ private fun DispatchPlanItemRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+            val roleName = item.roleCard.displayName.takeIf { it.isNotBlank() }
+            if (!roleName.isNullOrBlank()) {
+                Text(
+                    text = stringResource(R.string.chat_dispatch_plan_role, roleName),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (item.acceptanceCriteria.isNotBlank()) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_dispatch_plan_acceptance,
+                        item.acceptanceCriteria,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            when (item.acceptanceStatus) {
+                "submitted", "pending" -> if (
+                    item.status == "succeeded" &&
+                    (item.acceptanceCriteria.isNotBlank() ||
+                        item.evidenceRequired.isNotEmpty())
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = stringResource(R.string.chat_dispatch_plan_acceptance_pending),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.tertiary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = onVerify,
+                            contentPadding = PaddingValues(0.dp),
+                            modifier = Modifier.height(26.dp),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.chat_dispatch_plan_acceptance_review),
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+
+                "verified" -> Text(
+                    text = stringResource(R.string.chat_dispatch_plan_acceptance_verified),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+
+                "rejected" -> Text(
+                    text = stringResource(R.string.chat_dispatch_plan_acceptance_rejected),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (item.evidenceRefs.isNotEmpty()) {
+                Text(
+                    text = stringResource(
+                        R.string.chat_dispatch_plan_evidence,
+                        item.evidenceRefs.joinToString(" · "),
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (item.handoffStatus == "proposed") {
+                Text(
+                    text = stringResource(
+                        R.string.chat_dispatch_plan_handoff,
+                        item.handoffRole,
+                        item.handoffReason,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = onRejectHandoff,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_dispatch_plan_handoff_reject),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                    TextButton(
+                        onClick = onAcceptHandoff,
+                        contentPadding = PaddingValues(0.dp),
+                        modifier = Modifier.height(26.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.chat_dispatch_plan_handoff_accept),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
+                    }
+                }
+            } else if (item.handoffStatus == "accepted") {
+                Text(
+                    text = stringResource(
+                        R.string.chat_dispatch_plan_handoff_done,
+                        item.handoffRole,
+                    ),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
             if (canAssign) {
                 TextButton(
                     onClick = onAssign,
@@ -2402,9 +2560,104 @@ private fun DispatchPlanItemRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            when (item.workerOutcome) {
+                "pass" -> Text(
+                    text = stringResource(R.string.chat_dispatch_plan_outcome_pass),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+
+                "need_peer" -> Text(
+                    text = stringResource(R.string.chat_dispatch_plan_outcome_need_peer),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.tertiary,
+                )
+            }
         }
     }
 }
+
+@Composable
+private fun PlanItemVerificationDialog(
+    item: DispatchPlanItemDto,
+    onDismiss: () -> Unit,
+    onDecision: (String, String, List<String>) -> Unit,
+) {
+    var note by remember(item.planItemId) { mutableStateOf("") }
+    var evidence by remember(item.planItemId) {
+        mutableStateOf(item.evidenceRefs.joinToString("\n"))
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.chat_dispatch_plan_verify_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (item.acceptanceCriteria.isNotBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.chat_dispatch_plan_acceptance,
+                            item.acceptanceCriteria,
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                OutlinedTextField(
+                    value = evidence,
+                    onValueChange = { evidence = it },
+                    label = {
+                        Text(stringResource(R.string.chat_dispatch_plan_verify_evidence))
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = {
+                        Text(stringResource(R.string.chat_dispatch_plan_verify_note))
+                    },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDecision("verified", note, parseEvidenceLines(evidence))
+                },
+            ) {
+                Text(stringResource(R.string.chat_dispatch_plan_verify_pass))
+            }
+        },
+        dismissButton = {
+            Row {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.chat_dispatch_plan_verify_cancel))
+                }
+                TextButton(
+                    onClick = {
+                        onDecision("rejected", note, parseEvidenceLines(evidence))
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.chat_dispatch_plan_verify_fail),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+    )
+}
+
+private fun parseEvidenceLines(text: String): List<String> =
+    text.lineSequence()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .distinct()
+        .take(20)
+        .toList()
 
 private fun planStatusLabel(status: String): Int = when (status) {
     "awaiting_approval" -> R.string.chat_dispatch_plan_awaiting
@@ -3915,6 +4168,7 @@ private fun MessageBubble(
     val payment = remember(parts) { if (isUser) null else coffeePaymentFrom(parts) }
     // 这一轮「思考 + 工具」的耗时：见 [thinkingDurationMs]。
     val thinkingDuration = remember(entities) { entities.thinkingDurationMs() }
+    val processStartedAt = remember(entities) { entities.minOf(MessageEntity::sortOrder) }
 
     // 气泡宽度上限跟着系统字号走（spec §12「大字体」、§19 第 22 条）：默认字号下仍是 340dp，
     // 字号放大后要是不放宽，一条正文会被挤成又窄又高的一列。最终宽度仍受所在行的屏宽约束。
@@ -3944,9 +4198,23 @@ private fun MessageBubble(
             modifier = Modifier.widthIn(max = bubbleMaxWidth),
         ) {
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                if (parts.isEmpty()) {
+                if (parts.isEmpty() && isUser) {
                     // 服务端只给了非正文块（或历史还在投影）时，不留一个完全空白的气泡
                     Text(text = "…", style = MaterialTheme.typography.bodyMedium)
+                }
+
+                if (!isUser) {
+                    RoundOverview(
+                        parts = parts.filter {
+                            it.type == PartType.REASONING ||
+                                it.type == PartType.TOOL_CALL ||
+                                it.type == PartType.TOOL_RESULT
+                        },
+                        streaming = streaming,
+                        startedAt = processStartedAt,
+                        durationMs = thinkingDuration,
+                    )
+                    if (parts.isNotEmpty()) Spacer(Modifier.height(4.dp))
                 }
 
                 pickupCode?.let { code ->
@@ -3961,7 +4229,8 @@ private fun MessageBubble(
 
                 blocks.forEach { block ->
                     when (block) {
-                        is MessageBlock.Thinking -> ThinkingBlock(block.parts, thinkingDuration)
+                        // 整轮过程已由气泡顶部的 [RoundOverview] 统一展示。
+                        is MessageBlock.Thinking -> Unit
 
                         is MessageBlock.Text -> MessageText(
                             text = block.text,
@@ -4386,14 +4655,26 @@ private fun thinkingDurationLabel(ms: Long): String {
  * 展开后是思考正文 + 各次工具调用（每次只占一行工具名，各自再点开才看参数 / 结果）。
  */
 @Composable
-private fun ThinkingBlock(parts: List<Part>, durationMs: Long?) {
+private fun RoundOverview(
+    parts: List<Part>,
+    streaming: Boolean,
+    startedAt: Long,
+    durationMs: Long?,
+) {
     var expanded by remember { mutableStateOf(false) }
     val entries = remember(parts) { parts.toThinkingEntries() }
-    val title = if (durationMs == null) {
-        stringResource(R.string.chat_reasoning)
-    } else {
-        stringResource(R.string.chat_reasoning) + " · " + thinkingDurationLabel(durationMs)
+    var now by remember(streaming, startedAt) { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(streaming, startedAt) {
+        while (streaming) {
+            delay(1_000L)
+            now = System.currentTimeMillis()
+        }
     }
+    val elapsed = if (streaming) (now - startedAt).coerceAtLeast(0L) else durationMs
+    val status = stringResource(
+        if (streaming) R.string.chat_round_running else R.string.chat_round_completed,
+    )
+    val title = elapsed?.let { "$status · ${thinkingDurationLabel(it)}" } ?: status
 
     Column(
         modifier = Modifier
@@ -4405,9 +4686,23 @@ private fun ThinkingBlock(parts: List<Part>, durationMs: Long?) {
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (streaming) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                )
+            } else {
+                Icon(
+                    imageVector = Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = title,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -4424,15 +4719,35 @@ private fun ThinkingBlock(parts: List<Part>, durationMs: Long?) {
         // 正文只在展开时渲染（不预先摆一份）：`reasoning` 与 `tool_call` 的 `args` 都是**流式片段**，
         // 预渲染会让块高随每帧变化（spec §12）。
         if (expanded) {
-            entries.forEach { entry ->
+            if (entries.isEmpty()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = stringResource(R.string.chat_round_preparing),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            val lastRunningTool = if (streaming) {
+                entries.indexOfLast { it is ThinkingEntry.Tool && it.output.isNullOrBlank() }
+            } else {
+                -1
+            }
+            entries.forEachIndexed { index, entry ->
                 when (entry) {
                     is ThinkingEntry.Reasoning -> {
                         Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = entry.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Column {
+                            Text(
+                                text = stringResource(R.string.chat_round_deep_thinking),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = entry.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
 
                     is ThinkingEntry.Tool -> ToolEntry(
@@ -4440,6 +4755,7 @@ private fun ThinkingBlock(parts: List<Part>, durationMs: Long?) {
                         args = entry.args,
                         output = entry.output,
                         isError = entry.isError,
+                        running = index == lastRunningTool,
                     )
                 }
             }
@@ -4457,6 +4773,7 @@ private fun ToolEntry(
     args: String?,
     output: String?,
     isError: Boolean,
+    running: Boolean = false,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val accent = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
@@ -4472,12 +4789,20 @@ private fun ToolEntry(
             .padding(horizontal = 6.dp, vertical = 4.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Filled.Build,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(14.dp),
-            )
+            if (running) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp,
+                    color = accent,
+                )
+            } else {
+                Icon(
+                    imageVector = if (isError) Icons.Filled.Close else Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
             Spacer(Modifier.width(6.dp))
             Text(
                 text = name.ifBlank { stringResource(R.string.chat_tool_call) },
@@ -4539,7 +4864,7 @@ private fun ToolEntry(
 /**
  * 消息级错误的折叠卡（`PartType.ERROR`）。
  *
- * 工具调用 / 结果已经并进 [ThinkingBlock]，不再走这里。错误仍单独成块 —— 它不是「过程细节」，
+ * 工具调用 / 结果已经并进 [RoundOverview]，不再走这里。错误仍单独成块 —— 它不是「过程细节」，
  * 而是一条需要在会话流里被看见的结果，所以留在顶层：收起时一行、点开看详情。
  */
 @Composable

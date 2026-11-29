@@ -26,6 +26,12 @@ from octop.infra.conversation.budget import (
 )
 from octop.infra.conversation.dispatch_plans import DispatchPlanService
 from octop.infra.conversation.write_actions import WriteActionService
+from octop.infra.conversation.team_roster import render_role_contract, resolve_role
+from octop.infra.conversation.worker_contract import (
+    parse_worker_report,
+    render_worker_contract,
+    strip_worker_report,
+)
 from octop.infra.conversation.service import (
     DEFAULT_MAX_ATTEMPTS,
     HARD_MAX_ATTEMPTS,
@@ -400,6 +406,7 @@ class WorkerContext:
     token_limit: int = 0
     dependency_summaries: tuple[Mapping[str, str], ...] = ()
     capsule: Mapping[str, Any] | None = None
+    worker_role: str = ""
 
 
 @dataclass(frozen=True)
@@ -620,6 +627,11 @@ class TaskOrchestrator:
             objective=str(task["objective"]),
             title=str(task["title"]),
             worker_agent_name=worker_agent_name,
+            worker_role=(
+                str(plan_context.get("worker_role") or "")
+                if plan_context is not None
+                else ""
+            ),
             worker_context_key=worker_context_key,
             worker_thread_id=worker_thread_id,
             attempt_no=int(run["attempt_no"]),
@@ -746,7 +758,12 @@ class TaskOrchestrator:
                     trace_id=trace_id,
                     plan_id=str(plan_context["plan_id"]),
                     plan_item_id=str(plan_context["plan_item_id"]),
-                    remaining_tokens=int(plan_context["remaining_tokens"]),
+                    remaining_tokens=int(
+                        plan_context.get(
+                            "attempt_token_limit",
+                            plan_context["remaining_tokens"],
+                        )
+                    ),
                 )
             else:
                 budget = await asyncio.to_thread(
@@ -891,10 +908,18 @@ class TaskOrchestrator:
         result: WorkerResult,
         budget_trace_id: str,
     ) -> None:
+        report = parse_worker_report(result.output)
+        visible_output = strip_worker_report(result.output) or result.summary
         capsule = _capsule_with(ctx.capsule, {
             "trace_id": ctx.trace_id,
-            "result": _clip(result.summary or result.output, 2_000),
-            "output_excerpt": _clip(result.output or result.summary, 1_500),
+            "result": _clip(strip_worker_report(result.summary) or result.summary, 2_000),
+            "output_excerpt": _clip(visible_output or result.summary, 1_500),
+            "worker_report": report,
+            "worker_outcome": report["status"],
+            "evidence_refs": report["evidence_refs"],
+            "worker_note": report["note"],
+            "next_role": report["next_role"],
+            "handoff_reason": report["reason"],
             "usage": result.usage,
             "budget_trace_id": budget_trace_id,
             "worker_thread_id": ctx.worker_thread_id,
@@ -1179,7 +1204,12 @@ class ProcessorReadOnlyRunner:
             if ctx.context_pack_id
             else None
         )
-        prompt = _render_worker_prompt(ctx, pack)
+        role_card = await asyncio.to_thread(
+            resolve_role,
+            services.settings_repo,
+            ctx.worker_role,
+        )
+        prompt = _render_worker_prompt(ctx, pack, role_card=role_card)
         msg = InboundMessage(
             channel_id=ThreadRegistry.CHANNEL_WORKER,
             channel_type=ThreadRegistry.CHANNEL_WORKER,
@@ -1678,7 +1708,12 @@ class RouterWorkerService:
                 await asyncio.sleep(30)
 
 
-def _render_worker_prompt(ctx: WorkerContext, pack: Mapping[str, Any] | None) -> str:
+def _render_worker_prompt(
+    ctx: WorkerContext,
+    pack: Mapping[str, Any] | None,
+    *,
+    role_card: Mapping[str, Any] | None = None,
+) -> str:
     lines = [
         "You are executing a background, read-only Octop Router task.",
         "Never send messages, modify files/calendars, delete, book, order, pay, or write memory.",
@@ -1689,6 +1724,9 @@ def _render_worker_prompt(ctx: WorkerContext, pack: Mapping[str, Any] | None) ->
         f"Objective: {ctx.objective}",
         f"Assignee: {ctx.worker_agent_name or ctx.agent_id}",
     ]
+    contract = render_role_contract(role_card)
+    if contract:
+        lines.extend(["", "Role contract:", contract])
     if ctx.dependency_summaries:
         lines.extend(
             [
@@ -1720,6 +1758,7 @@ def _render_worker_prompt(ctx: WorkerContext, pack: Mapping[str, Any] | None) ->
                     content = _clip(str(item.get("content") or ""), 4_000)
                     if content:
                         lines.append(f"- {content}" + (f" ({ref})" if ref else ""))
+    lines.extend(["", render_worker_contract()])
     return "\n".join(lines)[:30_000]
 
 

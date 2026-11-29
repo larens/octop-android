@@ -115,6 +115,18 @@ class AutomationApiTest {
         )
     }
 
+    @Test
+    fun deleteCronJob_callsTheJobEndpoint() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(204))
+
+        val result = api.deleteCronJob("agent-1", "cron-1")
+
+        assertTrue(result is ApiResult.Ok)
+        val request = server.takeRequest()
+        assertEquals("DELETE", request.method)
+        assertEquals("/api/agents/agent-1/cron/cron-1", request.path)
+    }
+
     private fun jsonResponse(body: String, status: Int = 200) = MockResponse()
         .setResponseCode(status)
         .setHeader("Content-Type", "application/json")

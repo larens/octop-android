@@ -29,6 +29,7 @@ import com.octopmobile.app.data.remote.dto.InterestMonitorRunResponse
 import com.octopmobile.app.data.remote.dto.MobileIngestBatchBody
 import com.octopmobile.app.data.remote.dto.MobileIngestBatchResponse
 import com.octopmobile.app.data.remote.dto.PlanAssignmentBody
+import com.octopmobile.app.data.remote.dto.VerifyPlanItemBody
 import com.octopmobile.app.data.remote.dto.MainConversationDto
 import com.octopmobile.app.data.remote.dto.ResolvedModelDto
 import com.octopmobile.app.data.remote.dto.RenameThreadBody
@@ -350,6 +351,88 @@ class OctopApi(
                         ),
                     ).toRequestBody(JSON_MEDIA_TYPE),
                 )
+                .build(),
+            deserializer = DispatchPlanDto.serializer(),
+        )
+
+    suspend fun verifyDispatchPlanItem(
+        agentId: String,
+        planId: String,
+        planItemId: String,
+        decision: String,
+        note: String,
+        evidenceRefs: List<String>,
+    ): ApiResult<DispatchPlanDto> =
+        execute(
+            request = Request.Builder()
+                .url(
+                    url(
+                        API,
+                        AGENTS,
+                        agentId,
+                        DISPATCH_PLANS,
+                        planId,
+                        ITEMS,
+                        planItemId,
+                        VERIFY,
+                    ),
+                )
+                .post(
+                    json.encodeToString(
+                        VerifyPlanItemBody.serializer(),
+                        VerifyPlanItemBody(decision, note, evidenceRefs),
+                    ).toRequestBody(JSON_MEDIA_TYPE),
+                )
+                .build(),
+            deserializer = DispatchPlanDto.serializer(),
+        )
+
+    suspend fun acceptDispatchPlanHandoff(
+        agentId: String,
+        planId: String,
+        planItemId: String,
+    ): ApiResult<DispatchPlanDto> =
+        execute(
+            request = Request.Builder()
+                .url(
+                    url(
+                        API,
+                        AGENTS,
+                        agentId,
+                        DISPATCH_PLANS,
+                        planId,
+                        ITEMS,
+                        planItemId,
+                        HANDOFF,
+                        ACCEPT,
+                    ),
+                )
+                .post(EMPTY_BODY)
+                .build(),
+            deserializer = DispatchPlanDto.serializer(),
+        )
+
+    suspend fun rejectDispatchPlanHandoff(
+        agentId: String,
+        planId: String,
+        planItemId: String,
+    ): ApiResult<DispatchPlanDto> =
+        execute(
+            request = Request.Builder()
+                .url(
+                    url(
+                        API,
+                        AGENTS,
+                        agentId,
+                        DISPATCH_PLANS,
+                        planId,
+                        ITEMS,
+                        planItemId,
+                        HANDOFF,
+                        REJECT,
+                    ),
+                )
+                .post(EMPTY_BODY)
                 .build(),
             deserializer = DispatchPlanDto.serializer(),
         )
@@ -1063,6 +1146,10 @@ class OctopApi(
         private const val CANCEL = "cancel"
         private const val BUDGET = "budget"
         private const val CONTINUE = "continue"
+        private const val ITEMS = "items"
+        private const val VERIFY = "verify"
+        private const val HANDOFF = "handoff"
+        private const val ACCEPT = "accept"
         private const val TRACES = "traces"
         private const val ARTIFACT_SHARES = "artifact-shares"
         private const val TRAJECTORY = "trajectory"

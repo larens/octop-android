@@ -45,6 +45,7 @@ internal fun TaskCenterPane(
     state: TasksUiState,
     automationTasks: List<AutomationTaskEntity>,
     onOpenAutomation: (AutomationTaskEntity) -> Unit,
+    onRetryAutomation: (AutomationTaskEntity) -> Unit,
     onOpenConversation: () -> Unit,
     onApprove: (TaskApprovalDto) -> Unit,
     onReject: (TaskApprovalDto) -> Unit,
@@ -215,6 +216,8 @@ internal fun TaskCenterPane(
                                 tasks = group.tasks,
                                 showPausedLabel = group.bucket != AutomationTaskBucket.PAUSED,
                                 onOpen = onOpenAutomation,
+                                onRetry = onRetryAutomation,
+                                retryBusyIds = state.automationActionBusy,
                             )
                         }
                     }

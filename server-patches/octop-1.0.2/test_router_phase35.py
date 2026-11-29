@@ -9,7 +9,6 @@ import time
 import unittest
 from pathlib import Path
 
-from octop.infra.conversation.budget import RouterBudgetGate
 from octop.infra.conversation.service import (
     BudgetExceededError,
     ConversationService,
@@ -22,6 +21,7 @@ from octop.infra.db.repos.agents import AgentRepo
 from octop.infra.db.repos.users import UserRepo
 
 from router_phase35_plans import DispatchPlanService
+from router_phase0_budget import RouterBudgetGate
 from router_phase3_orchestrator import auto_plan_items, should_propose_auto_plan
 
 
@@ -442,6 +442,102 @@ class RouterPhase35Test(unittest.TestCase):
             ).fetchone()
         self.assertEqual(before, after)
         self.assertIsNotNone(settled_event)
+
+    def test_retry_attempt_budget_keeps_item_and_attempt_limits_distinct(self) -> None:
+        plan = self._plan()
+        approved = self.plans.approve_plan(
+            agent_id="agent-a",
+            user_id=1,
+            plan_id=plan["plan_id"],
+            plan_version=plan["version"],
+            plan_hash=plan["plan_hash"],
+        )
+        task_id = str(approved["items"][0]["child_task_id"])
+        first_run = self._first_run(task_id)
+        self.conversation.transition_run(run_id=first_run, status="running")
+        self.conversation.record_usage(
+            agent_id="agent-a",
+            user_id=1,
+            model="deepseek-v4-flash",
+            input_tokens=9_097,
+            output_tokens=0,
+            total_tokens=9_097,
+            source="worker",
+            trace_id="trace-plan",
+            task_id=task_id,
+            run_id=first_run,
+        )
+        self.conversation.transition_run(run_id=first_run, status="failed")
+
+        second_run = self.conversation.create_run(task_id=task_id, max_attempts=2)
+        self.conversation.transition_run(run_id=str(second_run["run_id"]), status="running")
+        context = self.plans.worker_budget_context(task_id=task_id)
+        self.assertIsNotNone(context)
+        assert context is not None
+        self.assertEqual(context["token_limit"], 128_000)
+        self.assertEqual(context["used_tokens"], 9_097)
+        self.assertEqual(context["remaining_tokens"], 118_903)
+        self.assertEqual(context["attempt_token_limit"], 128_000)
+
+        lease = self.gate.start_preapproved(
+            surface="worker",
+            agent_id="agent-a",
+            user_id=1,
+            conversation_id=str(self.main["conversation_id"]),
+            trace_id=str(context["trace_id"]),
+            plan_id=str(context["plan_id"]),
+            plan_item_id=str(context["plan_item_id"]),
+            remaining_tokens=int(context["attempt_token_limit"]),
+        )
+        lease.observe({"total_tokens": 69_831})
+        self.assertEqual(lease.actual_tokens, 69_831)
+
+    def test_preapproved_attempt_still_stops_at_item_remaining_budget(self) -> None:
+        plan = self._plan()
+        approved = self.plans.approve_plan(
+            agent_id="agent-a",
+            user_id=1,
+            plan_id=plan["plan_id"],
+            plan_version=plan["version"],
+            plan_hash=plan["plan_hash"],
+        )
+        task_id = str(approved["items"][0]["child_task_id"])
+        first_run = self._first_run(task_id)
+        self.conversation.transition_run(run_id=first_run, status="running")
+        self.conversation.record_usage(
+            agent_id="agent-a",
+            user_id=1,
+            model="deepseek-v4-flash",
+            input_tokens=120_000,
+            output_tokens=0,
+            total_tokens=120_000,
+            source="worker",
+            trace_id="trace-plan",
+            task_id=task_id,
+            run_id=first_run,
+        )
+        self.conversation.transition_run(run_id=first_run, status="failed")
+        context = self.plans.worker_budget_context(task_id=task_id)
+        self.assertIsNotNone(context)
+        assert context is not None
+        lease = self.gate.start_preapproved(
+            surface="worker",
+            agent_id="agent-a",
+            user_id=1,
+            conversation_id=str(self.main["conversation_id"]),
+            trace_id=str(context["trace_id"]),
+            plan_id=str(context["plan_id"]),
+            plan_item_id=str(context["plan_item_id"]),
+            remaining_tokens=int(context["attempt_token_limit"]),
+        )
+        self.assertEqual(context["plan_used_tokens"], 120_000)
+        self.assertEqual(context["plan_remaining_tokens"], 72_000)
+        self.assertEqual(context["attempt_token_limit"], 72_000)
+        self.assertEqual(lease.estimated_tokens, 72_000)
+        lease.observe({"total_tokens": 72_000})
+        with self.assertRaises(BudgetExceededError):
+            lease.observe({"total_tokens": 72_001})
+        self.assertTrue(lease._overflow)
 
     def test_dependency_unlock_and_plan_aggregation(self) -> None:
         plan = self._plan()

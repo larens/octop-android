@@ -221,7 +221,7 @@ fun WorkbenchScreen(
                 WorkbenchTab.TODAY -> when {
                     mobileDataOpen -> MobileDataPane(onBack = { mobileDataOpen = false })
                     else -> TodayPane(
-                        onOpenThread = onOpenThread,
+                        onOpenThread = openThread,
                         onReplyToTask = { card, message, threadId ->
                             PendingChatStart.arm(
                                 com.octopmobile.app.ui.Handoff(
@@ -230,7 +230,7 @@ fun WorkbenchScreen(
                                     todayCardId = card.id,
                                 ),
                             )
-                            onOpenThread(card.agentId, threadId)
+                            openThread(card.agentId, threadId)
                         },
                         onOpenMemory = { tab = WorkbenchTab.MEMORY },
                         onProcessMobileSignal = { prompt, todayCardId ->
@@ -244,6 +244,7 @@ fun WorkbenchScreen(
                             tab = WorkbenchTab.CHATS
                         },
                         onNeedsLogin = onNeedsLogin,
+                        onOpenTasks = { tab = WorkbenchTab.TASKS },
                     )
                 }
 

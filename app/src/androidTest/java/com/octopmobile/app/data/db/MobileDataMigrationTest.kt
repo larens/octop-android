@@ -230,6 +230,36 @@ class MobileDataMigrationTest {
         }
     }
 
+    @Test
+    fun migrate12To13_addsConsecutiveFailures() {
+        helper.createDatabase(FAILURES_NAME, 12).apply {
+            execSQL(
+                "INSERT INTO automation_tasks VALUES (" +
+                    "'task-1','agent-1','Title','Prompt','cron:0 9 * * *',NULL,'active',NULL," +
+                    "'ok',NULL,NULL,1)"
+            )
+            close()
+        }
+
+        helper.runMigrationsAndValidate(
+            FAILURES_NAME,
+            13,
+            true,
+            OctopDatabase.MIGRATION_12_13,
+        ).apply {
+            query(
+                "SELECT title, consecutiveFailures, nextRunAt " +
+                    "FROM automation_tasks WHERE id = 'task-1'"
+            ).use {
+                check(it.moveToFirst())
+                check(it.getString(0) == "Title")
+                check(it.getInt(1) == 0)
+                check(it.isNull(2))
+            }
+            close()
+        }
+    }
+
     private companion object {
         const val NAME = "mobile-data-migration-test"
         const val TODAY_NAME = "today-cards-migration-test"
@@ -240,5 +270,6 @@ class MobileDataMigrationTest {
         const val SERVER_MEMORY_NAME = "server-memory-cache-migration-test"
         const val TRACKING_NAME = "today-tracking-migration-test"
         const val WORKER_ASSIGNEE_NAME = "worker-assignee-migration-test"
+        const val FAILURES_NAME = "automation-failures-migration-test"
     }
 }

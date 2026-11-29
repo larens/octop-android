@@ -217,6 +217,34 @@ class MainConversationRepository(
             budgetRequestId = budgetRequestId,
         )
 
+    suspend fun verifyDispatchPlanItem(
+        planId: String,
+        planItemId: String,
+        decision: String,
+        note: String,
+        evidenceRefs: List<String>,
+    ): ApiResult<DispatchPlanDto> =
+        api.verifyDispatchPlanItem(
+            agentId = agentId,
+            planId = planId,
+            planItemId = planItemId,
+            decision = decision,
+            note = note,
+            evidenceRefs = evidenceRefs,
+        )
+
+    suspend fun acceptDispatchPlanHandoff(
+        planId: String,
+        planItemId: String,
+    ): ApiResult<DispatchPlanDto> =
+        api.acceptDispatchPlanHandoff(agentId, planId, planItemId)
+
+    suspend fun rejectDispatchPlanHandoff(
+        planId: String,
+        planItemId: String,
+    ): ApiResult<DispatchPlanDto> =
+        api.rejectDispatchPlanHandoff(agentId, planId, planItemId)
+
     suspend fun approveTaskApproval(approval: TaskApprovalDto): ApiResult<TaskApprovalDto> =
         unwrapTaskApprovalDecision(api.approveTaskApproval(agentId, approval))
 

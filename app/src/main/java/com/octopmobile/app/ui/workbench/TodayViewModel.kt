@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.octopmobile.app.data.AppContainer
+import com.octopmobile.app.data.db.AutomationTaskEntity
 import com.octopmobile.app.data.db.ConversationTaskEntity
 import com.octopmobile.app.data.db.MainConversationEntity
 import com.octopmobile.app.data.db.TodayCardEntity
@@ -23,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -36,6 +38,7 @@ data class TodayUiState(
     val needsLogin: Boolean = false,
     val feedbackType: String? = null,
     val feedbackRevision: Int = 0,
+    val automationRetryBusy: Set<String> = emptySet(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -79,6 +82,17 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
+    val automationTasks: StateFlow<List<AutomationTaskEntity>> =
+        combine(host, agentId, ::Pair)
+            .flatMapLatest { (baseUrl, id) ->
+                if (baseUrl.isNullOrBlank() || id.isNullOrBlank()) {
+                    flowOf(emptyList())
+                } else {
+                    container.automationRepository(baseUrl, id).observeTasks()
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     init {
         viewModelScope.launch {
             combine(container.prefs.host, container.prefs.selectedAgentId, ::Pair)
@@ -104,6 +118,7 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         if (uiState.refreshing) return
         viewModelScope.launch {
             uiState = uiState.copy(refreshing = true)
+            container.automationRepository(baseUrl, id).refresh()
             val repository = container.todayRepository(baseUrl, id)
             uiState = when (val result = repository.refresh()) {
                 is ApiResult.Ok -> {
@@ -160,6 +175,40 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
         }
     }
 
+    fun retryAutomation(task: AutomationTaskEntity) {
+        val baseUrl = host.value ?: return
+        val id = agentId.value ?: return
+        if (task.id in uiState.automationRetryBusy) return
+        viewModelScope.launch {
+            uiState = uiState.copy(
+                automationRetryBusy = uiState.automationRetryBusy + task.id,
+            )
+            try {
+                val repository = container.automationRepository(baseUrl, id)
+                when (val result = repository.retry(task)) {
+                    is ApiResult.Ok -> {
+                        delay(AUTOMATION_RETRY_POLL_MILLIS)
+                        when (val refreshResult = repository.refresh()) {
+                            is ApiResult.Ok -> uiState = uiState.copy(error = null)
+                            is ApiResult.Failure -> uiState = uiState.copy(
+                                error = refreshResult.error,
+                                needsLogin = refreshResult.error.isUnauthorized,
+                            )
+                        }
+                    }
+                    is ApiResult.Failure -> uiState = uiState.copy(
+                        error = result.error,
+                        needsLogin = result.error.isUnauthorized,
+                    )
+                }
+            } finally {
+                uiState = uiState.copy(
+                    automationRetryBusy = uiState.automationRetryBusy - task.id,
+                )
+            }
+        }
+    }
+
     fun clearFeedbackNotice(revision: Int) {
         if (uiState.feedbackRevision == revision) {
             uiState = uiState.copy(feedbackType = null)
@@ -182,6 +231,7 @@ class TodayViewModel(private val container: AppContainer) : ViewModel() {
 
     companion object {
         private const val SNOOZE_MILLIS = 24L * 60 * 60 * 1000
+        private const val AUTOMATION_RETRY_POLL_MILLIS = 2_000L
 
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer { TodayViewModel(appContainer()) }

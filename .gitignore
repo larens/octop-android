@@ -51,3 +51,4 @@ __pycache__/
 
 # 本地代码索引（codegraph 生成，不入库）
 .codegraph/
+.gstack/

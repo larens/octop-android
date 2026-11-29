@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.WbSunny
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Celebration
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
@@ -242,6 +243,13 @@ fun TasksPane(
         ).show()
         viewModel.consumeNotice()
     }
+    LaunchedEffect(state.automationDeleted) {
+        if (!state.automationDeleted) return@LaunchedEffect
+        naturalTaskOpen = false
+        naturalTaskTarget = null
+        Toast.makeText(context, R.string.tasks_deleted, Toast.LENGTH_SHORT).show()
+        viewModel.consumeAutomationDeleted()
+    }
     LaunchedEffect(state.artifactNotice) {
         val notice = state.artifactNotice ?: return@LaunchedEffect
         val text = when (notice) {
@@ -275,6 +283,7 @@ fun TasksPane(
             initialDescription = naturalTaskInitial,
             target = naturalTaskTarget,
             processing = state.processingNaturalTask,
+            deleting = naturalTaskTarget?.id?.let { it in state.automationActionBusy } == true,
             error = state.naturalTaskError,
             onDismiss = {
                 if (!state.processingNaturalTask) {
@@ -287,6 +296,7 @@ fun TasksPane(
                 naturalTaskTarget?.let { viewModel.modifyFromNaturalLanguage(it, description) }
                     ?: viewModel.createFromNaturalLanguage(description, naturalTaskMcpServers)
             },
+            onDelete = { task -> viewModel.deleteAutomation(task) },
         )
         return
     }
@@ -320,6 +330,7 @@ fun TasksPane(
                         naturalTaskTarget = task
                         naturalTaskOpen = true
                     },
+                    onRetryAutomation = viewModel::retryAutomation,
                     onOpenConversation = onOpenConversation,
                     onApprove = viewModel::approveTaskApproval,
                     onReject = viewModel::rejectTaskApproval,
@@ -552,6 +563,8 @@ internal fun AutomationTaskGroupCard(
     tasks: List<AutomationTaskEntity>,
     showPausedLabel: Boolean,
     onOpen: (AutomationTaskEntity) -> Unit,
+    onRetry: (AutomationTaskEntity) -> Unit = {},
+    retryBusyIds: Set<String> = emptySet(),
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -570,6 +583,8 @@ internal fun AutomationTaskGroupCard(
                     task = task,
                     showPausedLabel = showPausedLabel,
                     onClick = { onOpen(task) },
+                    onRetry = { onRetry(task) },
+                    retryBusy = task.id in retryBusyIds,
                 )
             }
         }
@@ -581,8 +596,11 @@ private fun AutomationTaskRow(
     task: AutomationTaskEntity,
     showPausedLabel: Boolean,
     onClick: () -> Unit,
+    onRetry: () -> Unit,
+    retryBusy: Boolean,
 ) {
     val paused = task.status == AutomationTaskStatus.PAUSED
+    val failed = task.status == AutomationTaskStatus.BLOCKED || isRecentAutomationFailure(task)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -590,13 +608,36 @@ private fun AutomationTaskRow(
             .padding(horizontal = 20.dp, vertical = 17.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = taskDisplayTitle(task),
-            style = MaterialTheme.typography.bodyLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = taskDisplayTitle(task),
+                style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (failed) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = if (task.status == AutomationTaskStatus.BLOCKED) {
+                        stringResource(
+                            R.string.tasks_failed_blocked,
+                            task.consecutiveFailures,
+                        )
+                    } else {
+                        stringResource(
+                            R.string.tasks_failed_attempt,
+                            task.consecutiveFailures,
+                            (AUTOMATION_FAILURE_LIMIT - task.consecutiveFailures)
+                                .coerceAtLeast(1),
+                        )
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         if (paused && showPausedLabel) {
             Spacer(Modifier.width(10.dp))
             Text(
@@ -606,15 +647,27 @@ private fun AutomationTaskRow(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Surface(
-            modifier = Modifier.size(8.dp),
-            shape = CircleShape,
-            color = when {
-                task.lastStatus == TASK_STATUS_ERROR -> MaterialTheme.colorScheme.error
-                paused -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
-                else -> MaterialTheme.colorScheme.primary
-            },
-        ) {}
+        if (failed) {
+            TextButton(enabled = !retryBusy, onClick = onRetry) {
+                Text(
+                    if (retryBusy) {
+                        stringResource(R.string.tasks_retrying)
+                    } else {
+                        stringResource(R.string.tasks_retry_now)
+                    },
+                )
+            }
+        } else {
+            Surface(
+                modifier = Modifier.size(8.dp),
+                shape = CircleShape,
+                color = when {
+                    task.lastStatus == TASK_STATUS_ERROR -> MaterialTheme.colorScheme.error
+                    paused -> MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    else -> MaterialTheme.colorScheme.primary
+                },
+            ) {}
+        }
     }
 }
 
@@ -758,11 +811,14 @@ private fun NaturalTaskPage(
     initialDescription: String,
     target: AutomationTaskEntity?,
     processing: Boolean,
+    deleting: Boolean,
     error: com.octopmobile.app.data.remote.ApiError?,
     onDismiss: () -> Unit,
     onSubmit: (String) -> Unit,
+    onDelete: (AutomationTaskEntity) -> Unit,
 ) {
     var description by rememberSaveable(initialDescription) { mutableStateOf(initialDescription) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
     val examples = if (target == null) {
         listOf(
@@ -812,6 +868,19 @@ private fun NaturalTaskPage(
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
             )
+            Spacer(Modifier.weight(1f))
+            target?.let {
+                IconButton(
+                    onClick = { confirmDelete = true },
+                    enabled = !processing && !deleting,
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        stringResource(R.string.action_delete),
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
         }
 
         Column(
@@ -920,6 +989,33 @@ private fun NaturalTaskPage(
             }
         }
     }
+
+    if (confirmDelete && target != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text(stringResource(R.string.action_delete)) },
+            text = { Text(stringResource(R.string.tasks_delete_message, target.title)) },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleting,
+                    onClick = {
+                        confirmDelete = false
+                        onDelete(target)
+                    },
+                ) {
+                    Text(
+                        text = stringResource(R.string.action_delete),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -961,6 +1057,7 @@ private fun CurrentTaskCard(task: AutomationTaskEntity) {
 }
 
 internal enum class AutomationTaskBucket(val labelRes: Int) {
+    FAILED(R.string.tasks_group_failed),
     TODAY(R.string.tasks_group_today),
     NEXT_SEVEN_DAYS(R.string.tasks_group_week),
     LATER(R.string.tasks_group_later),
@@ -978,7 +1075,7 @@ internal fun groupAutomationTasks(
     zoneId: ZoneId = ZoneId.systemDefault(),
 ): List<AutomationTaskGroup> {
     val today = Instant.ofEpochMilli(nowMillis).atZone(zoneId).toLocalDate()
-    val grouped = tasks.groupBy { task -> taskBucket(task, today, zoneId) }
+    val grouped = tasks.groupBy { task -> taskBucket(task, today, zoneId, nowMillis) }
     return AutomationTaskBucket.entries.mapNotNull { bucket ->
         grouped[bucket]?.takeIf(List<AutomationTaskEntity>::isNotEmpty)?.let { groupedTasks ->
             AutomationTaskGroup(bucket, groupedTasks)
@@ -990,8 +1087,15 @@ private fun taskBucket(
     task: AutomationTaskEntity,
     today: LocalDate,
     zoneId: ZoneId,
+    nowMillis: Long,
 ): AutomationTaskBucket {
     if (task.status == AutomationTaskStatus.PAUSED) return AutomationTaskBucket.PAUSED
+    if (
+        task.status == AutomationTaskStatus.BLOCKED ||
+        isRecentAutomationFailure(task, nowMillis)
+    ) {
+        return AutomationTaskBucket.FAILED
+    }
     val nextRun = task.nextRunAt ?: return AutomationTaskBucket.LATER
     val nextDate = Instant.ofEpochMilli(nextRun).atZone(zoneId).toLocalDate()
     val daysUntilRun = ChronoUnit.DAYS.between(today, nextDate)
@@ -1001,6 +1105,17 @@ private fun taskBucket(
         else -> AutomationTaskBucket.LATER
     }
 }
+
+internal fun isRecentAutomationFailure(
+    task: AutomationTaskEntity,
+    nowMillis: Long = System.currentTimeMillis(),
+): Boolean =
+    task.lastStatus == "error" &&
+        task.lastRunAt != null &&
+        task.lastRunAt!! >= nowMillis - FAILED_TASK_WINDOW_MILLIS
+
+private const val FAILED_TASK_WINDOW_MILLIS = 24L * 60 * 60 * 1000
+private const val AUTOMATION_FAILURE_LIMIT = 3
 
 private fun taskDisplayTitle(task: AutomationTaskEntity): String = automationTaskDisplayTitle(
     name = task.title,
