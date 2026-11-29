@@ -6,7 +6,7 @@
 
 One APK, any instance — Router main conversation, calendar, Today, tasks, memory, and daily diaries in one executable workflow.
 
-[![version](https://img.shields.io/badge/version-2.0.0-2563eb)](https://github.com/larens/octop-android/releases)
+[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/octop-android/releases)
 [![platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84)](#getting-started)
 [![license](https://img.shields.io/badge/license-MIT-111827)](LICENSE)
 
@@ -18,7 +18,7 @@ One APK, any instance — Router main conversation, calendar, Today, tasks, memo
 
 It is more than a WebView wrapper. Install the app, enter your Octop domain, and sign in. You can assign work from your phone, watch the agent reason and call tools, inspect real execution results, and let the server organize your calendar, produce daily reviews, and retain useful context over time.
 
-Current mobile version: **v2.0.0**. Starting with this release, Conversations opens a stable main conversation per agent: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation.
+Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into In progress / Paused / Completed / Recommended, and all four main pages expose the assistant settings entry.
 
 ## Core capabilities
 
@@ -49,7 +49,7 @@ Writes bind an action hash and an idempotent receipt on the server, so a dropped
 
 ## Router mode: one main conversation, many hidden Workers
 
-v2.0.0 moves the conversation model from “one Thread per chat” to “one continuous main conversation per agent.” Users see a single timeline; Threads remain the internal execution carrier for Workers and are no longer a product object users must understand.
+v3.0.0 keeps the v2.0.0 conversation model: “one continuous main conversation per agent” instead of “one Thread per chat.” Users see a single timeline; Threads remain the internal execution carrier for Workers and are no longer a product object users must understand.
 
 The Router chooses one of three paths based on the goal and risk:
 
@@ -163,7 +163,7 @@ The Android manifest **does not request Health Connect permissions**, and the ph
 
 ## Getting started
 
-1. Download the latest `octop-native.apk` from [Releases](https://github.com/larens/octop-android/releases) (currently v2.0.0).
+1. Download the latest `octop-native.apk` from [Releases](https://github.com/larens/octop-android/releases) (currently v3.0.0).
 2. Install it. You may need to allow installation from unknown sources.
 3. Enter your instance address, for example `https://octop.example.com`, then connect and sign in.
    - `https://` is added automatically and a trailing `/` is removed.

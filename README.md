@@ -6,7 +6,7 @@
 
 一个 APK 连接任意实例，把**主会话 Router、日程、Today、任务、记忆与日记**串成一条可执行的工作流。
 
-[![version](https://img.shields.io/badge/version-2.0.0-2563eb)](https://github.com/larens/octop-android/releases)
+[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/octop-android/releases)
 [![platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84)](#快速开始)
 [![license](https://img.shields.io/badge/license-MIT-111827)](LICENSE)
 
@@ -18,7 +18,7 @@
 
 它不是只包一层 WebView 的网页壳。装上、填入自己的 Octop 域名、登录后，你可以在手机上直接派活，看到 Agent 的思考、工具调用和真实执行结果；也可以让服务端按计划替你整理日程、生成日报，并把结果沉淀为长期记忆。
 
-当前移动端版本：**v2.0.0**。从这一版开始，会话默认进入每个 Agent 的稳定主会话：Router 在一条时间线里决定直接回答、生成只读计划或发起任务审批，具体执行交给隐藏 Worker 和可选专家，结果再回到主会话。
+当前移动端版本：**v3.0.0**。这一版把稳定主会话设为默认入口：Router 在一条时间线里决定直接回答、生成只读计划或发起任务审批，具体执行交给隐藏 Worker 和可选专家，结果再回到主会话。上下文压缩摘要会同步沉淀到服务端长期记忆，任务页按 `进行中 / 已暂停 / 已完成 / 推荐` 组织，四个主页页头统一提供助手设置入口。
 
 ## 核心能力
 
@@ -49,7 +49,7 @@
 
 ## Router 模式：一个主会话，多个隐藏 Worker
 
-v2.0.0 的会话模型从“一个 Thread 一个聊天”改成“每个 Agent 一条持续主会话”。用户只面对一条时间线；Thread 继续作为 Worker 的内部执行载体，不再是用户需要理解的产品对象。
+v3.0.0 延续 v2.0.0 的会话模型：从“一个 Thread 一个聊天”改成“每个 Agent 一条持续主会话”。用户只面对一条时间线；Thread 继续作为 Worker 的内部执行载体，不再是用户需要理解的产品对象。
 
 Router 会根据目标和风险选择三种处理方式：
 
@@ -163,7 +163,7 @@ App 会调用 Agent 把这句话拆成任务标题、触发规则和执行内容
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/larens/octop-android/releases) 下载最新 `octop-native.apk`（当前 v2.0.0）。
+1. 从 [Releases](https://github.com/larens/octop-android/releases) 下载最新 `octop-native.apk`（当前 v3.0.0）。
 2. 安装 APK；首次安装可能需要允许“安装未知来源应用”。
 3. 填入实例地址，例如 `https://octop.example.com`，然后连接并登录。
    - 会自动补全 `https://` 并去掉尾部 `/`
