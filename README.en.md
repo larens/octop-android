@@ -18,7 +18,7 @@ One APK, any instance — Router main conversation, calendar, Today, tasks, memo
 
 It is more than a WebView wrapper. Install the app, enter your Octop domain, and sign in. You can assign work from your phone, watch the agent reason and call tools, inspect real execution results, and let the server organize your calendar, produce daily reviews, and retain useful context over time.
 
-Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into In progress / Paused / Completed / Recommended, and all four main pages expose the assistant settings entry.
+Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into In progress / Paused / Completed / Artifacts / Recommended, and all four main pages expose the assistant settings entry. Role cards bind roles such as research and analysis to specific expert agents; read-only MCP tools are limited by an allowlist and can be reviewed or reassigned from Settings.
 
 ## Core capabilities
 
@@ -26,6 +26,7 @@ Current mobile version: **v3.0.0**. This release makes the stable main conversat
 |------------|------------------------------|
 | **Main conversation / Router** | Keep one continuous main conversation per agent; answer simple questions directly, propose a budgeted plan for complex goals, and dispatch approved work to hidden Workers |
 | **Tasks and approvals** | Inspect task-level approvals and background progress, receive results back in the main conversation, follow up with the same expert, or reassign before approval; writes bind an action hash and a one-time receipt |
+| **Role cards and experts** | Bind each role to one expert agent behind a read-only MCP allowlist; review role cards and switch experts from the phone |
 | **Calendar and Today** | Collapse calendar events, tasks, health, and followed updates into an attention inbox for what matters now |
 | **Memory and daily diaries** | Review the server-maintained profile, the last seven days of diaries, and lessons distilled from conversations |
 | **Connected apps** | Authorize calendar, usage, contacts, files, location, notifications, SMS, and alarms per source; iOS/Mac follow in phases |
@@ -72,6 +73,7 @@ The server can configure the main agent as a butler. The butler only understands
 - `router.butler.mode=off|assist|auto`, default `off`; `auto` currently behaves like `assist`, and automatic approval is not enabled.
 - `router.butler.agent_id` selects the butler; without it, butler policy is inactive.
 - `router.butler.experts` maps roles to expert agents, for example `{"research":"agent-research-01"}`.
+- Role cards bind each role to an expert and a read-only MCP allowlist (for example news, quotes, and 12306 for research; quotes and charts for analysis). Workers only receive allowlisted read-only tools; writes still return to the main conversation for approval. Settings → Role cards lets you review and switch experts.
 - Plan items can be reassigned before approval. Finished read-only tasks can follow up with the same expert up to ten consecutive times. Write tasks cannot bypass approval through follow-up.
 
 ## Conversations: finish the work, not just generate a reply
@@ -117,7 +119,7 @@ The recap is not another generic daily report. It closes the loop on the day and
 
 ## Tasks and artifacts: run in the background, return to the main conversation
 
-The Tasks tab has three views: “Tasks,” “Artifacts,” and “Recommended.” It collects Router tasks that need approval, tasks running in the background, server-scheduled cron jobs, and generated files. You do not need to learn cron first; describe the outcome and timing directly:
+The Tasks tab first groups work into In progress, Paused, and Completed, then adds Artifacts and Recommended views. It collects Router tasks that need approval, tasks running in the background, server-scheduled cron jobs, and generated files. You do not need to learn cron first; describe the outcome and timing directly:
 
 > Every day at 7:30 AM, organize today's meetings and calendar, highlight preparation, conflicts, and anything that needs confirmation.
 
@@ -147,6 +149,8 @@ The Memory tab shows long-term information maintained by the server: user profil
 
 The diary is not a copy of every message. It compresses progress, conclusions, and feelings into a short retrievable record.
 
+When the main conversation exceeds its context window, the compaction summary is also written to server-side long-term memory, so later turns can retrieve it instead of losing it with the thread.
+
 The local data layer also supports four structured memory types: people, projects, preferences, and commitments, with source conversations retained for traceability. Server memory and local memory serve different layers, and inferred content is not presented as something the user has explicitly confirmed.
 
 ## Health at a glance
@@ -170,7 +174,7 @@ The Android manifest **does not request Health Connect permissions**, and the ph
    - The instance must be deployed at the domain root. Sub-paths such as `https://example.com/octop` are rejected.
 4. Sign in and use the four bottom tabs: Conversations, Today, Tasks, and Memory.
 
-The app remembers the address and session. Settings lets you change the instance, sign out, or enable **Allow plain HTTP** for a trusted intranet; it is off by default.
+The app remembers the address and session. Settings lets you change the instance, sign out, review role cards and expert bindings, or enable **Allow plain HTTP** for a trusted intranet; it is off by default.
 
 Long-press the launcher icon to start a new task, record a voice note, or take a photo. When another app shares content to Octop, choose either **Ask the agent** or **Save to inbox**.
 
@@ -226,9 +230,12 @@ python3 install_router_phase3.py
 python3 install_router_phase35.py
 python3 install_router_phase4.py
 python3 install_butler_dispatch.py
+python3 install_router_worker_mcp.py
+python3 install_compaction_memory.py
+python3 configure_router_roles.py
 ```
 
-The patch scripts are idempotent. Key Router settings:
+The patch scripts are idempotent. `configure_router_roles.py` writes the default research/analysis role cards and updates expert prompts; adjust it for your agents and rerun safely. Key Router settings:
 
 | Setting | Purpose | Default |
 |---------|---------|---------|
