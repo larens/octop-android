@@ -183,18 +183,36 @@ def _experts(conn: sqlite3.Connection) -> dict[str, str]:
     } if isinstance(parsed, dict) else {}
 
 
+def _existing_role_cards(conn: sqlite3.Connection) -> dict[str, dict]:
+    row = conn.execute(
+        "SELECT value FROM settings WHERE key = 'router.butler.role_cards'"
+    ).fetchone()
+    if row is None:
+        return {}
+    try:
+        parsed = json.loads(row[0])
+    except (TypeError, ValueError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
 def main() -> None:
     if not DB_PATH.exists():
         raise SystemExit(f"database not found: {DB_PATH}")
     now = int(time.time())
     with sqlite3.connect(DB_PATH) as conn:
         experts = _experts(conn)
-        cards = json.loads(json.dumps(ROLE_CARDS, ensure_ascii=False))
-        for role, card in cards.items():
+        # Keep role cards owned by other installers (for example ``health``)
+        # instead of dropping them on a re-run.
+        cards = {
+            **_existing_role_cards(conn),
+            **json.loads(json.dumps(ROLE_CARDS, ensure_ascii=False)),
+        }
+        for role, card in ROLE_CARDS.items():
             agent_id = experts.get(role, "")
             if not agent_id:
                 raise SystemExit(f"router.butler.experts has no agent for role {role}")
-            card["agent_id"] = agent_id
+            cards[role] = {**card, "agent_id": agent_id}
             agent = AGENT_PROMPTS[role]
             conn.execute(
                 "UPDATE agents SET name = ?, description = ?, system_prompt = ?, "
@@ -210,9 +228,9 @@ def main() -> None:
             ),
         )
         conn.commit()
-        for role, card in cards.items():
-            print(f"{role} -> {card['agent_id']} ({card['display_name']})")
-        print(f"role cards: {len(cards)}")
+        for role in ROLE_CARDS:
+            print(f"{role} -> {cards[role]['agent_id']} ({cards[role]['display_name']})")
+        print(f"role cards: {len(cards)} (preserved {len(cards) - len(ROLE_CARDS)})")
 
 
 if __name__ == "__main__":

@@ -101,6 +101,51 @@ _MULTI_WORKER_MARKERS = (
     "multiple",
     "parallel",
 )
+_HEALTH_PLAN_MARKERS = (
+    "步数",
+    "卡路里",
+    "活动热量",
+    "心率",
+    "血氧",
+    "运动记录",
+    "运动数据",
+    "健康数据",
+    "体重",
+    "体脂",
+    "静息心率",
+    "中高强度活动",
+    "steps",
+    "calories",
+    "heart rate",
+    "sleep data",
+    "sleep score",
+    "workout",
+)
+_HEALTH_TOPIC_WORDS = ("睡眠", "运动", "心率", "体重", "体脂")
+_HEALTH_WINDOW_MARKERS = (
+    "我的",
+    "最近",
+    "近7",
+    "近 7",
+    "7天",
+    "7 天",
+    "本周",
+    "这周",
+    "今天",
+    "昨天",
+    "数据",
+    "记录",
+    "时长",
+    "趋势",
+)
+
+
+def _is_health_data_objective(lowered: str) -> bool:
+    if any(marker in lowered for marker in _HEALTH_PLAN_MARKERS):
+        return True
+    return any(word in lowered for word in _HEALTH_TOPIC_WORDS) and any(
+        marker in lowered for marker in _HEALTH_WINDOW_MARKERS
+    )
 
 
 def _capsule_with(existing: Any, updates: Mapping[str, Any]) -> dict[str, Any]:
@@ -348,6 +393,18 @@ def auto_plan_items(
         value = experts.get(role)
         return str(value) if value else None
 
+    if experts.get("health") and _is_health_data_objective(lowered):
+        return [
+            {
+                "key": "worker_1",
+                "title": normalized_title,
+                "objective": normalized_objective,
+                "worker_role": "health",
+                "worker_agent_id": assignee("health"),
+                "depends_on": [],
+                "token_limit": base_limit,
+            }
+        ]
     if not any(marker in lowered for marker in _MULTI_WORKER_MARKERS):
         return [
             {

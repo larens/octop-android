@@ -741,17 +741,17 @@ def build_daily_health_card(events: list[HealthEvent], local_now: datetime) -> H
         exercise_lines.append(f"{name} {minutes} 分钟")
 
     overview = [
-        f"• 步数：{steps or '设备未提供'}",
-        f"• 心率：{heart or '设备未提供'}",
-        f"• 血氧：{oxygen or '设备未提供'}",
-        f"• 有效站立：{standing or '设备未提供'}",
-        f"• 静息心率：{resting_heart or '设备未提供'}",
+        f"• 步数：{steps or '今日数据尚未同步，明早更新'}",
+        f"• 心率：{heart or '今日暂无测量数据'}",
+        f"• 血氧：{oxygen or '今日暂无测量数据'}",
+        f"• 有效站立：{standing or '今日数据尚未同步，明早更新'}",
+        f"• 静息心率：{resting_heart or '今日暂无测量数据'}",
         f"• 辅助参考：{_stress_reference(events, target_date)}",
     ]
     activity = [
-        f"• 运动：{'、'.join(exercise_lines[:4]) if exercise_lines else '今天没有运动记录'}",
-        f"• 活动热量：{calories or '设备未提供'}",
-        f"• 距离：{distance or '设备未提供'}",
+        f"• 运动：{'、'.join(exercise_lines[:4]) if exercise_lines else '今天暂无运动记录（已运动则可能尚未同步）'}",
+        f"• 活动热量：{calories or '今日数据尚未同步，明早更新'}",
+        f"• 距离：{distance or '今日数据尚未同步，明早更新'}",
         f"• 爬楼：{floors or '设备未提供'}",
     ]
 

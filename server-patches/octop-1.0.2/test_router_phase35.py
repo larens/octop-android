@@ -213,6 +213,40 @@ class RouterPhase35Test(unittest.TestCase):
         self.assertEqual(items[1]["worker_role"], "analysis")
         self.assertEqual(items[1]["worker_agent_id"], "agent-a")
 
+    def test_auto_plan_routes_health_data_to_health_role(self) -> None:
+        items = auto_plan_items(
+            objective="总结我最近 7 天的步数、活动热量和运动记录",
+            title="近 7 天健康数据",
+            suggested_task=None,
+            default_token_limit=32_000,
+            expert_map={
+                "research": "agent-b",
+                "analysis": "agent-a",
+                "health": "agent-h",
+            },
+        )
+        self.assertEqual(1, len(items))
+        self.assertEqual("health", items[0]["worker_role"])
+        self.assertEqual("agent-h", items[0]["worker_agent_id"])
+        self.assertEqual("worker_1", items[0]["key"])
+
+    def test_auto_plan_keeps_general_health_research_off_the_health_role(self) -> None:
+        items = auto_plan_items(
+            objective="总结睡眠呼吸暂停综合征的研究进展",
+            title="睡眠研究",
+            suggested_task=None,
+            default_token_limit=32_000,
+            expert_map={
+                "research": "agent-b",
+                "analysis": "agent-a",
+                "health": "agent-h",
+            },
+        )
+        self.assertEqual(
+            ["research", "analysis"],
+            [item["worker_role"] for item in items],
+        )
+
     def test_plan_can_be_reassigned_before_approval(self) -> None:
         plan = self._plan()
         self.assertEqual(plan["items"][0]["worker_agent_id"], "agent-a")

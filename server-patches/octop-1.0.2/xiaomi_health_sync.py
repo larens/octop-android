@@ -44,7 +44,7 @@ SOURCE_TYPE = "xiaomi_health"
 DEVICE_ID = "xiaomi-health-cloud"
 PRIVACY_CLASS = "sensitive_health"
 DEFAULT_LOOKBACK_DAYS = 30
-INCREMENTAL_DAYS = 3
+INCREMENTAL_DAYS = 7
 WORKOUT_DAYS = 7
 CST = timezone(timedelta(hours=8))
 DATA_SOURCE = "xiaomi_health_cloud"
@@ -219,6 +219,15 @@ def _daily_events(
     return drafts
 
 
+def _non_negative_int(value: object) -> int | None:
+    """Parse counters that legitimately report zero (for example active minutes)."""
+    try:
+        parsed = int(float(value))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
 def _daily_goal_events(
     client: MiHealthCloudClient,
     start: datetime,
@@ -244,10 +253,10 @@ def _daily_goal_events(
                     or optional_int(item.get("field")) != 4
                 ):
                     continue
-                active_minutes = optional_int(item.get("achieved_value"))
+                active_minutes = _non_negative_int(item.get("achieved_value"))
                 break
         if active_minutes is None:
-            active_minutes = optional_int(payload.get("active_minutes"))
+            active_minutes = _non_negative_int(payload.get("active_minutes"))
         if active_minutes is None or active_minutes < 0:
             continue
         occurred_at = int(_day_start(day).timestamp() * 1000)

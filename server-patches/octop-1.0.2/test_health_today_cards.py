@@ -468,6 +468,38 @@ class EveningHealthCardTest(unittest.TestCase):
             [item["c"] for item in visual["m"]],
         )
 
+    def test_evening_card_marks_delayed_sync_instead_of_missing_device(self) -> None:
+        target = datetime(2026, 10, 28, 19, 30, tzinfo=CST)
+        rows = [
+            *_sleep_rows(target.date()),
+            _row(
+                "heart-2026-10-28",
+                "health.heart_rate_daily",
+                target.replace(hour=18),
+                {
+                    "date": "2026-10-28",
+                    "average_bpm": 72,
+                    "min_bpm": 60,
+                    "max_bpm": 96,
+                    "measurements": 3,
+                },
+            ),
+        ]
+
+        card = health_cards.build_daily_health_card(
+            health_cards.parse_health_events(rows),
+            target,
+        )
+
+        self.assertIsNotNone(card)
+        assert card is not None
+        self.assertIn("步数：今日数据尚未同步，明早更新", card.summary)
+        self.assertIn("有效站立：今日数据尚未同步，明早更新", card.summary)
+        self.assertIn("活动热量：今日数据尚未同步，明早更新", card.summary)
+        self.assertIn("距离：今日数据尚未同步，明早更新", card.summary)
+        self.assertIn("今天暂无运动记录（已运动则可能尚未同步）", card.summary)
+        self.assertNotIn("步数：设备未提供", card.summary)
+
     def test_no_generic_summary_between_noon_and_evening(self) -> None:
         events = health_cards.parse_health_events(_daily_metric_rows())
         self.assertIsNone(

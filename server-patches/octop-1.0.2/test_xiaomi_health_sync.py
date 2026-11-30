@@ -317,6 +317,60 @@ class XiaomiMultiBindingSyncTest(unittest.TestCase):
         self.assertIn(("binding", "xiaomi_health_cloud:NEW"), self.calls)
 
 
+class XiaomiIncrementalWindowTest(unittest.TestCase):
+    def test_incremental_sync_rechecks_seven_days(self) -> None:
+        instances: list[_FakeCloudClient] = []
+
+        class CapturingClient(_FakeCloudClient):
+            def __init__(self, **kwargs: object) -> None:
+                super().__init__(**kwargs)
+                instances.append(self)
+
+        originals = {
+            name: getattr(sync, name)
+            for name in (
+                "MiHealthCloudClient",
+                "_read_last_sync",
+                "_write_last_sync",
+                "_upsert_events",
+                "publish_health_today_cards",
+                "sync_health_trend_memory",
+            )
+        }
+        try:
+            sync.MiHealthCloudClient = CapturingClient
+            sync._read_last_sync = lambda *_a, **_k: int(
+                datetime.now(CST).timestamp()
+            )
+            sync._write_last_sync = lambda *_a, **_k: None
+            sync._upsert_events = lambda *_a, **_k: 0
+            sync.publish_health_today_cards = lambda *_a, **_k: []
+            sync.sync_health_trend_memory = lambda *_a, **_k: {}
+            sync._sync_binding(
+                object(),
+                key="xiaomi_health_cloud:18CCXQ",
+                credentials={
+                    "agent_id": "18CCXQ",
+                    "user_id": 2,
+                    "xiaomi_user_id": "xiaomi",
+                    "pass_token": "token",
+                },
+                force_full=False,
+                publish_cards=False,
+            )
+        finally:
+            for name, value in originals.items():
+                setattr(sync, name, value)
+
+        daily_goal = next(
+            call
+            for call in instances[0].fetched
+            if call[0] == "daily" and call[1] == "goal"
+        )
+        start = datetime.fromtimestamp(int(daily_goal[2]), tz=CST)
+        self.assertEqual(datetime.now(CST).date() - timedelta(days=6), start.date())
+
+
 class XiaomiDailyMetricTest(unittest.TestCase):
     def test_resting_heart_rate_uses_bpm_and_daily_average(self) -> None:
         noon = datetime(2026, 10, 28, 12, 0, tzinfo=CST)
@@ -377,6 +431,30 @@ class XiaomiDailyMetricTest(unittest.TestCase):
         draft = drafts[0]
         self.assertEqual("health.activity_minutes_daily", draft.event_type)
         self.assertEqual(29, draft.payload["activity_minutes"])
+
+    def test_daily_goal_keeps_zero_active_minutes(self) -> None:
+        day_start = datetime(2026, 10, 28, 0, 0, tzinfo=CST)
+        report = {
+            "time": int(day_start.timestamp()),
+            "update_time": int((day_start + timedelta(hours=19)).timestamp() * 1000),
+            "value": json.dumps(
+                {
+                    "goal_items": [
+                        {"field": 1, "achieved_value": 7240, "target_value": 8000},
+                        {"field": 4, "achieved_value": 0, "target_value": 30},
+                    ]
+                }
+            ),
+        }
+
+        drafts = sync._daily_goal_events(
+            FakeClient([], daily_reports=[report]),
+            day_start,
+            day_start + timedelta(hours=20),
+        )
+
+        self.assertEqual(1, len(drafts))
+        self.assertEqual(0, drafts[0].payload["activity_minutes"])
 
 
 if __name__ == "__main__":

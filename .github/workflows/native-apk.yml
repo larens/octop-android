@@ -105,7 +105,8 @@ jobs:
             test_storage_maintenance test_usage_today_cards test_health_today_cards \
             test_coffee_today_cards test_cron_today_cards test_memory_health_alerts \
             test_feishu_group_monitor test_today_feedback_semantics \
-            test_xiaomi_health_sync test_mobile_today_backport
+            test_xiaomi_health_sync test_mobile_today_backport \
+            test_octop_health_mcp test_octop_health_role_installer
 
       - name: Migration reconcile test
         working-directory: server-patches/bluegreen
