@@ -93,6 +93,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install test dependencies
+        run: pip install "pydantic>=2" "mcp>=1,<2"
+
       - name: Syntax check
         run: python -m compileall -q server-patches
 
