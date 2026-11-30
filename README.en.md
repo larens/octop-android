@@ -174,7 +174,7 @@ The Android manifest **does not request Health Connect permissions**, and the ph
    - The instance must be deployed at the domain root. Sub-paths such as `https://example.com/octop` are rejected.
 4. Sign in and use the four bottom tabs: Conversations, Today, Tasks, and Memory.
 
-The app remembers the address and session. Settings lets you change the instance, sign out, review role cards and expert bindings, or enable **Allow plain HTTP** for a trusted intranet; it is off by default.
+The app remembers the address and session. The connection page lets you change the instance or enable **Allow plain HTTP** for a trusted intranet (off by default). Settings lets you review role cards and expert bindings, and sign out.
 
 Long-press the launcher icon to start a new task, record a voice note, or take a photo. When another app shares content to Octop, choose either **Ask the agent** or **Save to inbox**.
 
@@ -271,6 +271,7 @@ Defaults do not enable Worker dispatch, budget enforcement, or real writes. Vali
 | `READ_SMS` | Read the last seven days of the SMS inbox | Optional |
 | `PACKAGE_USAGE_STATS` | Read app usage after enabling access in system settings | Optional; special access |
 | `MANAGE_EXTERNAL_STORAGE` | Read public-directory file metadata after enabling access in system settings | Optional; special access |
+| `READ_EXTERNAL_STORAGE` | Read public-directory file metadata on Android 10 and below | Optional; legacy systems only |
 | Notification access | Record new clearable notifications after enabling access | Optional; system settings |
 | `POST_NOTIFICATIONS` | Long-running task progress and health reminders | Optional |
 | `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC` | Keep the progress service alive during a turn | Granted automatically |
