@@ -52,9 +52,12 @@ import com.octopmobile.app.data.remote.dto.TaskApprovalDecisionDto
 import com.octopmobile.app.data.remote.dto.UploadResponse
 import com.octopmobile.app.data.remote.dto.UserDto
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.DeserializationStrategy
 import kotlinx.serialization.builtins.ListSerializer
@@ -1042,7 +1045,7 @@ class OctopApi(
      *
      * 读超时设为 0（不超时）：模型思考期间 SSE 可能长时间没有任何帧。
      */
-    fun hitlResume(agentId: String, body: HitlResumeBody): Flow<String> = flow {
+    fun hitlResume(agentId: String, body: HitlResumeBody): Flow<String> = callbackFlow {
         val request = Request.Builder()
             .url(url(API, AGENTS, agentId, CHAT, HITL, RESUME))
             .post(
@@ -1051,19 +1054,29 @@ class OctopApi(
             .build()
 
         val streaming = client.newBuilder().readTimeout(0, TimeUnit.SECONDS).build()
-        streaming.newCall(request).execute().use { response ->
-            val payload = response.body ?: throw IOException("empty response body")
-            if (!response.isSuccessful) {
-                throw IOException("HTTP ${response.code}: ${payload.string().take(ERROR_BODY_LIMIT)}")
-            }
-            val source = payload.source()
-            while (true) {
-                // 只取 `data:` 行；`event: chunk` 与空行都只是分隔（`chat/sse.py:24-32`）。
-                val line = source.readUtf8Line() ?: break
-                if (line.startsWith(SSE_DATA)) emit(line.removePrefix(SSE_DATA).trim())
+        val call = streaming.newCall(request)
+        launch(Dispatchers.IO) {
+            try {
+                call.execute().use { response ->
+                    val payload = response.body ?: throw IOException("empty response body")
+                    if (!response.isSuccessful) {
+                        throw IOException("HTTP ${response.code}: ${payload.string().take(ERROR_BODY_LIMIT)}")
+                    }
+                    val source = payload.source()
+                    while (true) {
+                        // 只取 `data:` 行；`event: chunk` 与空行都只是分隔（`chat/sse.py:24-32`）。
+                        val line = source.readUtf8Line() ?: break
+                        if (line.startsWith(SSE_DATA)) send(line.removePrefix(SSE_DATA).trim())
+                    }
+                }
+                close()
+            } catch (e: IOException) {
+                close(e)
             }
         }
-    }.flowOn(Dispatchers.IO)
+        // execute() 是阻塞读，协程取消不会自动中断 socket；关流时主动 cancel 才能释放连接。
+        awaitClose { call.cancel() }
+    }
 
     // ------------------------------------------------------------ 内部
 

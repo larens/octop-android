@@ -43,6 +43,9 @@
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <!--
       Android 11 起默认看不见别的应用（包可见性过滤）：`+` 菜单里的「录制语音笔记」要先用

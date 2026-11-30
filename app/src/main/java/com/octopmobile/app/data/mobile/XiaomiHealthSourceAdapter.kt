@@ -33,7 +33,7 @@ internal data class XiaomiStepSample(
 class XiaomiHealthSourceAdapter(private val contentResolver: ContentResolver) {
     suspend fun readRecent(now: Instant = Instant.now()): XiaomiHealthReadResult = withContext(Dispatchers.IO) {
         val zone = ZoneId.systemDefault()
-        val today = LocalDate.ofInstant(now, zone)
+        val today = now.atZone(zone).toLocalDate()
         val firstDate = today.minusDays(29)
         val rangeStart = firstDate.atStartOfDay(zone).toInstant().toEpochMilli()
         val rangeEnd = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()

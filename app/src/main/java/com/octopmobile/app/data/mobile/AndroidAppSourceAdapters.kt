@@ -1,13 +1,16 @@
 package com.octopmobile.app.data.mobile
 
+import android.Manifest
 import android.content.ContentResolver
 import android.content.Context
 import android.app.AlarmManager
+import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Environment
 import android.provider.ContactsContract
 import android.provider.Telephony
 import android.app.usage.UsageStatsManager
+import androidx.core.content.ContextCompat
 import com.octopmobile.app.data.db.MobileSourceType
 import java.io.File
 import java.security.MessageDigest
@@ -251,6 +254,16 @@ class FileMetadataSourceAdapter {
 
 class LocationSourceAdapter(private val context: Context) {
     fun readCurrent(now: Long = System.currentTimeMillis()): List<MobileEventDraft> {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!fineGranted && !coarseGranted) return emptyList()
+
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
         val providers = listOf(
             LocationManager.GPS_PROVIDER,

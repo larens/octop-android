@@ -166,11 +166,9 @@ dependencies {
 
     // 手机数据桥：后台可靠上传与系统健康数据聚合。
     implementation(libs.androidx.work.runtime)
-    implementation(libs.androidx.health.connect)
 
     // 网络与序列化
     implementation(libs.okhttp)
-    implementation(libs.okhttp.sse)
     implementation(libs.kotlinx.serialization.json)
 
     // 图片与凭据

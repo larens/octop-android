@@ -15,7 +15,8 @@
     <string name="err_bad_url">That does not look like a valid address.</string>
     <string name="err_bad_scheme">Only http:// and https:// are supported.</string>
     <string name="err_has_path">Octop must be deployed at the domain root. Remove the path after the domain.</string>
-    <string name="err_cleartext_disabled">This address uses plain HTTP. Enable \'Allow plain HTTP\' in Settings first.</string>
+    <string name="err_cleartext_disabled">This address uses plain HTTP. Enable \'Allow plain HTTP\' on the connection page first.</string>
+    <string name="err_cleartext_host_still_http">The saved instance still uses plain HTTP. Change it to HTTPS before turning this off.</string>
     <string name="err_dns">Cannot resolve the domain. Check the spelling and your network.</string>
     <string name="err_timeout">Connection timed out. Check the domain and your network.</string>
     <string name="err_tls">TLS handshake failed. The certificate is invalid, expired, or self-signed.</string>

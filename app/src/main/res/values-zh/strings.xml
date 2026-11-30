@@ -15,7 +15,8 @@
     <string name="err_bad_url">这看起来不是一个有效地址。</string>
     <string name="err_bad_scheme">只支持 http:// 和 https://。</string>
     <string name="err_has_path">Octop 必须部署在域名根路径，请去掉域名后面的路径。</string>
-    <string name="err_cleartext_disabled">该地址使用了明文 HTTP，请先在设置里打开「允许明文 HTTP」。</string>
+    <string name="err_cleartext_disabled">该地址使用了明文 HTTP，请先在连接页打开「允许明文 HTTP」。</string>
+    <string name="err_cleartext_host_still_http">当前实例地址仍是明文 HTTP，请先改成 HTTPS 再关闭这个开关。</string>
     <string name="err_dns">无法解析域名，请检查拼写和网络。</string>
     <string name="err_timeout">连接超时，请检查域名和网络。</string>
     <string name="err_tls">TLS 握手失败，证书无效、过期或为自签名。</string>

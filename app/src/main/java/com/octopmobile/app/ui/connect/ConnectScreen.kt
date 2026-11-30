@@ -176,8 +176,20 @@ fun ConnectScreen(onConnected: () -> Unit) {
                 checked = allowCleartext,
                 enabled = !busy,
                 onCheckedChange = { checked ->
-                    allowCleartext = checked
-                    scope.launch { container.prefs.setAllowCleartext(checked) }
+                    if (checked) {
+                        allowCleartext = true
+                        scope.launch { container.prefs.setAllowCleartext(true) }
+                    } else {
+                        scope.launch {
+                            val host = container.prefs.currentHost()
+                            if (host?.startsWith("http://", ignoreCase = true) == true) {
+                                error = context.getString(R.string.err_cleartext_host_still_http)
+                            } else {
+                                allowCleartext = false
+                                container.prefs.setAllowCleartext(false)
+                            }
+                        }
+                    }
                 },
             )
         }

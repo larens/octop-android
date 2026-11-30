@@ -23,11 +23,10 @@ adaptive = "1.2.0"
 navigation = "2.8.5"
 room = "2.6.1"
 work = "2.10.0"
-healthConnect = "1.1.0"
 okhttp = "4.12.0"
 serialization = "1.7.3"
 coil = "3.0.4"
-securityCrypto = "1.1.0-alpha06"
+securityCrypto = "1.1.0"
 markdownRenderer = "0.33.0"
 zxing = "3.5.3"
 
@@ -68,11 +67,9 @@ room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
 room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
 androidx-work-runtime = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
-androidx-health-connect = { group = "androidx.health.connect", name = "connect-client", version.ref = "healthConnect" }
 
 # 网络与序列化
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
-okhttp-sse = { group = "com.squareup.okhttp3", name = "okhttp-sse", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "serialization" }
 
 # 图片与凭据
