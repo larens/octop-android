@@ -48,6 +48,9 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:test --no-daemon
 
+      - name: Android lint
+        run: ./gradlew :app:lintDebug --no-daemon
+
       - name: Assemble APK
         env:
           # 未配置仓库 Secrets 时，build.gradle.kts 会自动回退到 debug 签名
@@ -79,3 +82,31 @@ jobs:
         with:
           files: out/octop-native.apk
           generate_release_notes: true
+
+  python-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Syntax check
+        run: python -m compileall -q server-patches
+
+      - name: Installer unit tests
+        working-directory: server-patches/octop-1.0.2
+        run: |
+          python -m unittest \
+            test_health_trend_memory test_xiaomi_health_alert test_agent_tooling \
+            test_today_tracking test_weread_reading test_didi_today_cards \
+            test_storage_maintenance test_usage_today_cards test_health_today_cards \
+            test_coffee_today_cards test_cron_today_cards test_memory_health_alerts \
+            test_feishu_group_monitor test_today_feedback_semantics \
+            test_xiaomi_health_sync test_mobile_today_backport
+
+      - name: Migration reconcile test
+        working-directory: server-patches/bluegreen
+        run: python -m unittest test_reconcile_migrations
