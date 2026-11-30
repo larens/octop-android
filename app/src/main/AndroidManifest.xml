@@ -48,16 +48,6 @@
         android:required="false" />
 
     <!--
-      Android 11 起默认看不见别的应用（包可见性过滤）：`+` 菜单里的「录制语音笔记」要先用
-      `resolveActivity` 找到系统录音机，不声明这条 queries 就会被判成「没有可用的录音应用」。
-    -->
-    <queries>
-        <intent>
-            <action android:name="android.provider.MediaStore.RECORD_SOUND" />
-        </intent>
-    </queries>
-
-    <!--
       usesCleartextTraffic 必须为 true，否则「允许明文 HTTP」开关在运行期无法生效
       （network security config 是静态的，无法运行时切换）。
       实际是否放行明文由 UrlNormalizer + MainActivity 在代码层把关，默认拒绝 http://。

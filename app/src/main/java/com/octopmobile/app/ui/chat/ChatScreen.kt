@@ -8,7 +8,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.provider.MediaStore
 import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -66,13 +65,11 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AlternateEmail
 import androidx.compose.material.icons.filled.Archive
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
@@ -80,7 +77,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Settings
@@ -131,6 +127,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -291,11 +288,11 @@ fun ChatScreen(
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val cachedAttachments by viewModel.cachedAttachments.collectAsStateWithLifecycle()
     val compactMarkers by viewModel.compactMarkers.collectAsStateWithLifecycle()
-    val mentionable by viewModel.mentionable.collectAsStateWithLifecycle()
-    val routerTaskBusy by viewModel.routerTaskBusy.collectAsStateWithLifecycle()
-    val assignableAgents = remember(mentionable) {
-        mentionable.filter { it.kind != "team" }
+    val assignableAgents by viewModel.assignableAgents.collectAsStateWithLifecycle()
+    val dispatchAgents = remember(assignableAgents) {
+        assignableAgents.filter { it.kind != "team" }
     }
+    val routerTaskBusy by viewModel.routerTaskBusy.collectAsStateWithLifecycle()
     // 系统入口（快捷方式 / 分享）带进来的动作，见下面的 LaunchedEffect（spec §14）。
     val chatStart by PendingChatStart.pending.collectAsStateWithLifecycle()
 
@@ -319,13 +316,6 @@ fun ChatScreen(
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) viewModel.attach(context, uri)
     }
-    val voiceNoteRecorder = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult(),
-    ) { result ->
-        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
-        viewModel.attach(context, uri)
-    }
-
     // 拍照快捷方式：`ACTION_IMAGE_CAPTURE` 需要一个可写的 content:// 目标，落在 cacheDir 里。
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
@@ -341,16 +331,6 @@ fun ChatScreen(
         }
         cameraUri = uri
         cameraLauncher.launch(uri)
-    }
-
-    fun launchVoiceNoteRecorder() {
-        val intent = Intent(MediaStore.Audio.Media.RECORD_SOUND_ACTION)
-        val available = intent.resolveActivity(context.packageManager) != null
-        if (!available) {
-            Toast.makeText(context, R.string.err_voice_note_unavailable, Toast.LENGTH_SHORT).show()
-            return
-        }
-        voiceNoteRecorder.launch(intent)
     }
 
     // 清单里声明了 CAMERA，就得先拿到授权，否则 ACTION_IMAGE_CAPTURE 会被系统拒掉。
@@ -382,20 +362,9 @@ fun ChatScreen(
         }
     }
 
-    // 输入框文本：`@专家名` 直接写在正文里（spec §23.5），发送时再解析成 `target_agent_ids`。
+    // 输入框文本。
     var input by remember { mutableStateOf(TextFieldValue("")) }
     var inputFocused by remember { mutableStateOf(false) }
-
-    // `@专家` 的候选面板（spec §23.5）：内容全部由输入框的当前文本与光标位置推出来，
-    // 不额外存一份「已选中」状态 —— 名字就写在正文里，删掉那几个字就等于取消。
-    val mentionCandidates = remember(input, mentionable) {
-        mentionSuggestions(input, mentionable)
-    }
-
-    // 选中一个候选：把光标前那个没写完的 `@查询词` 换成 `@专家名 `，光标落在空格之后。
-    fun pickMention(agent: AgentDto) {
-        input = insertMention(input, agent)
-    }
 
     // 快捷方式 / 分享的最后一跳：会话已由列表页建好，这里把动作补上（spec §14）。
     // `ready` 是门槛：ViewModel 的仓库是异步就绪的，早于它执行会被 `share` 静默丢掉。
@@ -562,7 +531,7 @@ fun ChatScreen(
                         routerTaskBusy = routerTaskBusy,
                         dispatchPlan = dispatchPlan,
                         dispatchPlanBusy = dispatchPlanBusy,
-                        assignableAgents = assignableAgents,
+                        assignableAgents = dispatchAgents,
                         onApproveDispatchPlan = viewModel::approveDispatchPlan,
                         onRejectDispatchPlan = viewModel::rejectDispatchPlan,
                         onContinueDispatchPlanBudget = viewModel::continueDispatchPlanBudget,
@@ -580,9 +549,6 @@ fun ChatScreen(
                         onAssignPlanItem = viewModel::assignPlanItem,
                         attachments = attachments,
                         busy = busy,
-                        mentionSuggestions = mentionCandidates,
-                        onPickMention = { agent -> pickMention(agent) },
-                        canMention = mentionable.isNotEmpty(),
                         modelOptions = state.modelOptions,
                         selectedModel = selectedModel,
                         modelsLoading = state.modelsLoading,
@@ -608,7 +574,6 @@ fun ChatScreen(
                                 cameraPermission.launch(Manifest.permission.CAMERA)
                             }
                         },
-                        onRecordVoiceNote = { launchVoiceNoteRecorder() },
                         input = input,
                         onInputChange = { input = it },
                         inputFocused = inputFocused,
@@ -1509,9 +1474,6 @@ private fun ChatBottomBar(
     onAssignPlanItem: (String, String) -> Unit,
     attachments: List<UploadedAttachment>,
     busy: Boolean,
-    mentionSuggestions: List<AgentDto>,
-    onPickMention: (AgentDto) -> Unit,
-    canMention: Boolean,
     modelOptions: List<ChatModelOption>,
     selectedModel: ChatModelOption?,
     modelsLoading: Boolean,
@@ -1521,7 +1483,6 @@ private fun ChatBottomBar(
     onUploadFile: () -> Unit,
     onUploadImage: () -> Unit,
     onTakePhoto: () -> Unit,
-    onRecordVoiceNote: () -> Unit,
     input: TextFieldValue,
     onInputChange: (TextFieldValue) -> Unit,
     inputFocused: Boolean,
@@ -1581,12 +1542,6 @@ private fun ChatBottomBar(
             if (pending != null) {
                 HitlCard(pending = pending, onResolve = onResolve)
             } else {
-                // 候选面板紧贴输入框上方：它认的是「正在打的那个 `@`」，弹窗会把它和输入框隔开一屏。
-                if (mentionSuggestions.isNotEmpty()) {
-                    MentionSuggestions(agents = mentionSuggestions, onPick = onPickMention)
-                    Spacer(Modifier.height(6.dp))
-                }
-
                 if (busy || attachments.isNotEmpty()) {
                     AttachmentRow(
                         attachments = attachments,
@@ -1599,7 +1554,6 @@ private fun ChatBottomBar(
                 InputRow(
                     blocked = blocked,
                     canSend = attachments.isNotEmpty(),
-                    canMention = canMention,
                     modelOptions = modelOptions,
                     selectedModel = selectedModel,
                     modelsLoading = modelsLoading,
@@ -1609,8 +1563,6 @@ private fun ChatBottomBar(
                     onUploadFile = onUploadFile,
                     onUploadImage = onUploadImage,
                     onTakePhoto = onTakePhoto,
-                    onRecordVoiceNote = onRecordVoiceNote,
-                    onMention = { onInputChange(input.withMentionTrigger()) },
                     input = input,
                     onInputChange = onInputChange,
                     onInputFocusChange = onInputFocusChange,
@@ -2675,7 +2627,6 @@ private fun RouterTaskProgress.labelRes(): Int = when (this) {
 private fun InputRow(
     blocked: Boolean,
     canSend: Boolean,
-    canMention: Boolean,
     modelOptions: List<ChatModelOption>,
     selectedModel: ChatModelOption?,
     modelsLoading: Boolean,
@@ -2685,8 +2636,6 @@ private fun InputRow(
     onUploadFile: () -> Unit,
     onUploadImage: () -> Unit,
     onTakePhoto: () -> Unit,
-    onRecordVoiceNote: () -> Unit,
-    onMention: () -> Unit,
     input: TextFieldValue,
     onInputChange: (TextFieldValue) -> Unit,
     onInputFocusChange: (Boolean) -> Unit,
@@ -2737,6 +2686,7 @@ private fun InputRow(
                             .fillMaxWidth()
                             .onFocusChanged { state ->
                                 focused = state.isFocused
+                                if (state.isFocused) menuExpanded = false
                                 if (!state.isFocused) modelExpanded = false
                                 onInputFocusChange(state.isFocused)
                             },
@@ -2748,13 +2698,23 @@ private fun InputRow(
                         leadingIcon = if (focused) null else {
                             {
                                 IconButton(
-                                    onClick = { menuExpanded = true },
+                                    onClick = { menuExpanded = !menuExpanded },
                                     enabled = !blocked,
                                     modifier = Modifier.size(36.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.Add,
-                                        contentDescription = stringResource(R.string.chat_more_actions),
+                                        imageVector = if (menuExpanded) {
+                                            Icons.Filled.Close
+                                        } else {
+                                            Icons.Filled.Add
+                                        },
+                                        contentDescription = stringResource(
+                                            if (menuExpanded) {
+                                                R.string.action_close
+                                            } else {
+                                                R.string.chat_more_actions
+                                            },
+                                        ),
                                     )
                                 }
                             }
@@ -2806,22 +2766,6 @@ private fun InputRow(
                         keyboardActions = KeyboardActions(onSend = { submit() }),
                     )
 
-                    if (!focused) {
-                        KeepFocusMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            imeBottomInsetPx = imeBottomPx,
-                        ) {
-                            AttachmentMenuItems(
-                                canMention = canMention,
-                                onUploadFile = { menuExpanded = false; onUploadFile() },
-                                onUploadImage = { menuExpanded = false; onUploadImage() },
-                                onTakePhoto = { menuExpanded = false; onTakePhoto() },
-                                onRecordVoiceNote = { menuExpanded = false; onRecordVoiceNote() },
-                                onMention = { menuExpanded = false; onMention() },
-                            )
-                        }
-                    }
                 }
 
                 if (focused) {
@@ -2834,27 +2778,23 @@ private fun InputRow(
                     ) {
                         Box {
                             IconButton(
-                                onClick = { menuExpanded = true },
+                                onClick = { menuExpanded = !menuExpanded },
                                 enabled = !blocked,
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = stringResource(R.string.chat_more_actions),
-                                )
-                            }
-                            KeepFocusMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                imeBottomInsetPx = imeBottomPx,
-                            ) {
-                                AttachmentMenuItems(
-                                    canMention = canMention,
-                                    onUploadFile = { menuExpanded = false; onUploadFile() },
-                                    onUploadImage = { menuExpanded = false; onUploadImage() },
-                                    onTakePhoto = { menuExpanded = false; onTakePhoto() },
-                                    onRecordVoiceNote = { menuExpanded = false; onRecordVoiceNote() },
-                                    onMention = { menuExpanded = false; onMention() },
+                                    imageVector = if (menuExpanded) {
+                                        Icons.Filled.Close
+                                    } else {
+                                        Icons.Filled.Add
+                                    },
+                                    contentDescription = stringResource(
+                                        if (menuExpanded) {
+                                            R.string.action_close
+                                        } else {
+                                            R.string.chat_more_actions
+                                        },
+                                    ),
                                 )
                             }
                         }
@@ -2955,6 +2895,15 @@ private fun InputRow(
                 }
             }
         }
+
+        if (menuExpanded) {
+            Spacer(Modifier.height(6.dp))
+            AttachmentTiles(
+                onTakePhoto = { menuExpanded = false; onTakePhoto() },
+                onUploadImage = { menuExpanded = false; onUploadImage() },
+                onUploadFile = { menuExpanded = false; onUploadFile() },
+            )
+        }
     }
 }
 
@@ -3017,67 +2966,64 @@ private fun KeepFocusMenu(
     }
 }
 
-/** 附件菜单的五个固定项；激活/收起两个输入布局共用（菜单内容保持一致）。 */
+/** 输入框下方的三宫格：拍照 / 相册 / 文件。 */
 @Composable
-private fun AttachmentMenuItems(
-    canMention: Boolean,
-    onUploadFile: () -> Unit,
-    onUploadImage: () -> Unit,
+private fun AttachmentTiles(
     onTakePhoto: () -> Unit,
-    onRecordVoiceNote: () -> Unit,
-    onMention: () -> Unit,
+    onUploadImage: () -> Unit,
+    onUploadFile: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.chat_upload_file)) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Filled.Description,
-                contentDescription = null,
-            )
-        },
-        onClick = onUploadFile,
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.chat_take_photo)) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Filled.PhotoCamera,
-                contentDescription = null,
-            )
-        },
-        onClick = onTakePhoto,
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.chat_upload_image)) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Filled.Image,
-                contentDescription = null,
-            )
-        },
-        onClick = onUploadImage,
-    )
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.chat_record_voice_note)) },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.Filled.KeyboardVoice,
-                contentDescription = null,
-            )
-        },
-        onClick = onRecordVoiceNote,
-    )
-    if (canMention) {
-        DropdownMenuItem(
-            text = { Text(stringResource(R.string.chat_mention)) },
-            leadingIcon = {
-                Icon(
-                    imageVector = Icons.Filled.AlternateEmail,
-                    contentDescription = null,
-                )
-            },
-            onClick = onMention,
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AttachmentTile(
+            icon = Icons.Filled.PhotoCamera,
+            label = stringResource(R.string.chat_take_photo),
+            onClick = onTakePhoto,
+            modifier = Modifier.weight(1f),
         )
+        AttachmentTile(
+            icon = Icons.Filled.Image,
+            label = stringResource(R.string.chat_upload_image),
+            onClick = onUploadImage,
+            modifier = Modifier.weight(1f),
+        )
+        AttachmentTile(
+            icon = Icons.Filled.AttachFile,
+            label = stringResource(R.string.chat_upload_file),
+            onClick = onUploadFile,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun AttachmentTile(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.height(92.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(26.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(text = label, style = MaterialTheme.typography.labelLarge)
+        }
     }
 }
 
@@ -3315,110 +3261,6 @@ private fun ArtifactRow(
         }
     }
 }
-
-/**
- * `@专家` 候选列表（spec §23.5）。
- *
- * 摆在输入框正上方而不是弹一个对话框：面板跟着「正在打的那个 `@`」走，弹窗会把它和输入框
- * 隔开一屏，选完还得再关一次。选中后名字落进正文（`@名字`），提交时由 ViewModel 按正文
- * 还原 `target_agent_ids` —— 所以这里不做勾选态，删掉正文里的那几个字就等于取消。
- */
-@Composable
-private fun MentionSuggestions(agents: List<AgentDto>, onPick: (AgentDto) -> Unit) {
-    Surface(
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        shape = RoundedCornerShape(12.dp),
-    ) {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 200.dp),
-        ) {
-            items(agents, key = { it.agentId }) { agent ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onPick(agent) }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.AlternateEmail,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = agent.displayName(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val subtitle = agent.description?.takeIf { it.isNotBlank() }
-                        if (subtitle != null) {
-                            Text(
-                                text = subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/**
- * 光标前是否正处在一次 `@` 提及里 —— 是的话返回查询词（`@` 之后、光标之前的文本）。
- *
- * 只在 `@` 位于词首、且它之后没敲过空白时才成立：敲了空格就说明这句提及已经写完，面板
- * 该收起来，而不是继续拿后面的正文去匹配。有选区时不猜（`@` 与光标的关系不唯一）。
- */
-private fun mentionQuery(value: TextFieldValue, candidates: List<AgentDto>): String? {
-    if (candidates.isEmpty() || !value.selection.collapsed) return null
-    val before = value.text.substring(0, value.selection.end)
-    val at = before.lastIndexOf(MENTION_PREFIX)
-    if (at < 0) return null
-    if (at > 0 && !before[at - 1].isWhitespace()) return null
-    val query = before.substring(at + 1)
-    return query.takeIf { q -> q.none { it.isWhitespace() } }
-}
-
-/** [mentionQuery] 有结果时按名字过滤出的候选，最多 [MAX_MENTION_SUGGESTIONS] 个。 */
-private fun mentionSuggestions(
-    value: TextFieldValue,
-    candidates: List<AgentDto>,
-): List<AgentDto> {
-    val query = mentionQuery(value, candidates) ?: return emptyList()
-    return candidates
-        .filter { it.displayName().contains(query, ignoreCase = true) }
-        .take(MAX_MENTION_SUGGESTIONS)
-}
-
-/** 把光标（或选区）前那个没写完的 `@查询词` 换成 `@专家名 `，光标落在空格之后。 */
-private fun insertMention(value: TextFieldValue, agent: AgentDto): TextFieldValue {
-    val at = value.text.substring(0, value.selection.min).lastIndexOf(MENTION_PREFIX)
-    if (at < 0) return value
-    val token = MENTION_PREFIX + agent.displayName() + " "
-    val text = value.text.substring(0, at) + token + value.text.substring(value.selection.max)
-    return TextFieldValue(text = text, selection = TextRange(at + token.length))
-}
-
-/** 在光标（或选区）处打一个 `@` —— `+` 菜单里那个入口就是用它把面板唤出来的。 */
-private fun TextFieldValue.withMentionTrigger(): TextFieldValue {
-    val start = selection.min
-    val end = selection.max
-    val text = this.text.substring(0, start) + MENTION_PREFIX + this.text.substring(end)
-    return TextFieldValue(text = text, selection = TextRange(start + MENTION_PREFIX.length))
-}
-
-/** 候选面板最多列这么多条 —— 超出部分靠继续打字收窄，不做滚动大战。 */
-private const val MAX_MENTION_SUGGESTIONS = 6
 
 /**
  * 消息里的附件（spec §13）。

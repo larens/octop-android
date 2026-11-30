@@ -202,14 +202,11 @@ class ChatViewModel(
     val attachments: StateFlow<List<UploadedAttachment>> = _attachments.asStateFlow()
 
     /**
-     * 可以 `@` 的专家：`GET /api/agents`（`scope=mine` = 自己的 + 别人共享的），
-     * 去掉当前会话这个 agent 自己 —— `target_agent_ids` 是「把**别的**专家拉进本轮」，
-     * `@` 自己没有意义（spec §23.5）。
-     *
-     * 它同时是发送时把正文里的 `@名字` 还原成 `agent_id` 的唯一凭据（见 [mentionTargets]）。
+     * 派工卡片里可以改派的专家：`GET /api/agents`（`scope=mine` = 自己的 + 别人共享的），
+     * 去掉当前会话这个 agent 自己。会话输入不再用 `@` 指定专家，任务分发交给 Router。
      */
-    private val _mentionable = MutableStateFlow<List<AgentDto>>(emptyList())
-    val mentionable: StateFlow<List<AgentDto>> = _mentionable.asStateFlow()
+    private val _assignableAgents = MutableStateFlow<List<AgentDto>>(emptyList())
+    val assignableAgents: StateFlow<List<AgentDto>> = _assignableAgents.asStateFlow()
 
     /**
      * 本地附件缓存索引，按 [com.octopmobile.app.data.attachments.AttachmentRefs.idOf] 的 id 索引。
@@ -358,9 +355,8 @@ class ChatViewModel(
                 }
             }
 
-            // `@专家` 候选：一次只读请求，失败就当作「没有别的专家」—— 不打扰用户，
-            // 输入栏也只是不出现那个入口（spec §23.5）。
-            launch { loadMentionable(instanceHost) }
+            // 派工卡片改派用的专家列表：一次只读请求，失败就当没有可改派对象，不打扰用户。
+            launch { loadAssignableAgents(instanceHost) }
             launch { loadModels(instanceHost, threadRepo) }
 
             // 永不返回：连接 + 订阅 + 持续消费事件
@@ -702,15 +698,13 @@ class ChatViewModel(
      * 发送一轮输入。附件在发送时随帧一起走，所以这里先清空待发列表 ——
      * 即使 socket 离线被排进 `pending_ops`，帧里也已经带着它们了。
      *
-     * `@专家` 不在这里存一份状态：它就在正文里（[mentionTargets]），把那几个字删掉就等于取消。
+     * 不再从正文里解析 `@专家`：专家选择由 Router 根据任务内容分发。
      */
     fun send(text: String) {
         val repo = repository ?: return
         val files = _attachments.value
         if (text.isBlank() && files.isEmpty()) return
         latestPageSyncJob?.cancel()
-
-        val targets = mentionTargets(text)
 
         // 草稿：先 `POST /threads` 拿服务端 id（这就是用户说的「请求有回复后再拉会话 ID」），
         // 把草稿绑定上去，才真正发这一轮。建失败就留着输入和附件，只提示错误。
@@ -719,7 +713,7 @@ class ChatViewModel(
                 if (!bindDraftIfNeeded(repo)) return@launch
                 _attachments.value = emptyList()
                 _notice.value = null
-                val queued = !repo.sendTurn(text, files, targets)
+                val queued = !repo.sendTurn(text, files)
                 loadFirstPage()
                 if (queued) _notice.value = ChatNotice.Queued
             }
@@ -729,22 +723,9 @@ class ChatViewModel(
         _attachments.value = emptyList()
         _notice.value = null
         viewModelScope.launch {
-            if (!repo.sendTurn(text, files, targets)) _notice.value = ChatNotice.Queued
+            if (!repo.sendTurn(text, files)) _notice.value = ChatNotice.Queued
         }
     }
-
-    /**
-     * 从正文里认出 `@专家名`，还原成帧里的 `target_agent_ids`（spec §23.5）。
-     *
-     * 名字只从 [mentionable] 里认，所以「正文里恰好有个 `@xxx`」不会被误当成专家；而
-     * `@` 是不是从候选列表里点进去的并不重要 —— 手打一个和候选同名的 `@名字` 同样生效，
-     * 这正是 `@` 该有的行为。名字里的正则字符不必转义，这里是纯文本包含判断。
-     */
-    private fun mentionTargets(text: String): List<String> =
-        _mentionable.value
-            .filter { text.contains(MENTION_PREFIX + it.displayName()) }
-            .map { it.agentId }
-            .distinct()
 
     fun cancel() {
         val repo = repository ?: return
@@ -1148,11 +1129,11 @@ class ChatViewModel(
         }
     }
 
-    /** `@专家` 候选只拉一次。失败静默：这不是主链路，拉不到就只是没有这个入口。 */
-    private suspend fun loadMentionable(baseUrl: String) {
+    /** 可改派专家只拉一次。失败静默：这不是主链路，拉不到就只是没有可改派对象。 */
+    private suspend fun loadAssignableAgents(baseUrl: String) {
         val result = container.instanceRepository(baseUrl).agents()
         if (result !is ApiResult.Ok) return
-        _mentionable.value = result.value.filter { it.agentId != agentId }
+        _assignableAgents.value = result.value.filter { it.agentId != agentId }
     }
 
     private suspend fun loadModels(baseUrl: String, threadRepo: ThreadRepository) {
@@ -1506,16 +1487,6 @@ internal fun artifactFailureNotice(error: ApiError, fallback: ChatNotice): ChatN
     } else {
         fallback
     }
-
-/**
- * `@专家` 的触发字符（spec §23.5）。
- *
- * 只在两处出现：输入框里的内联文本，以及发送时按它把名字还原成 `agent_id`。
- */
-internal const val MENTION_PREFIX = "@"
-
-/** 专家名缺失时退回 `agent_id` —— 候选列表与输入框里的 `@名字` 都靠它。 */
-internal fun AgentDto.displayName(): String = name?.takeIf { it.isNotBlank() } ?: agentId
 
 /** 从 `content://` 读出来的待上传内容。读完即用，不落盘。 */
 private class AttachmentPayload(val name: String, val mime: String, val bytes: ByteArray)

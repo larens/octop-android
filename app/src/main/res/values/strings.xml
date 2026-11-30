@@ -245,11 +245,9 @@
     <string name="chat_stop">Stop</string>
     <string name="chat_more_actions">More actions</string>
     <string name="chat_attach">Attach a file</string>
-    <string name="chat_upload_file">Upload file</string>
-    <string name="chat_upload_image">Upload image</string>
-    <string name="chat_take_photo">Take a photo</string>
-    <string name="chat_record_voice_note">Record voice note</string>
-    <string name="chat_mention">@ Expert</string>
+    <string name="chat_upload_file">Files</string>
+    <string name="chat_upload_image">Photos</string>
+    <string name="chat_take_photo">Camera</string>
     <string name="chat_uploading">Uploading…</string>
     <string name="chat_attach_failed">Could not read that file.</string>
     <string name="chat_queued">Offline. Will send when reconnected.</string>
@@ -388,7 +386,6 @@
     <string name="shortcut_camera_long">Take a photo and attach it to a new task</string>
 
     <string name="err_camera_unavailable">No camera app is available.</string>
-    <string name="err_voice_note_unavailable">No recorder app is available.</string>
 
     <string name="today_hero_title">What is worth moving forward today?</string>
     <string name="today_hero_body">Start with the tasks that need you or are still running. Their execution details stay in the background.</string>
