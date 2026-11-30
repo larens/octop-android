@@ -339,7 +339,6 @@ class ChatScreenUiRulesTest {
                     payloadJson = payload,
                 ),
             ),
-            nowSeconds = 101,
         )
 
         assertEquals("plan-1", plan?.planId)
@@ -394,11 +393,47 @@ class ChatScreenUiRulesTest {
                     payloadJson = executing,
                 ),
             ),
-            nowSeconds = 101,
         )
 
         assertEquals("plan-awaiting", plan?.planId)
         assertEquals("awaiting_approval", plan?.status)
+    }
+
+    @Test
+    fun `finished dispatch plans no longer pop above the latest conversation`() {
+        val completed = """
+            {
+              "plan_id":"plan-completed",
+              "conversation_id":"conversation-1",
+              "trace_id":"trace-completed",
+              "objective":"查询贵州茅台 600519 最新股价并核对交易日",
+              "status":"completed",
+              "version":1,
+              "plan_hash":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "estimated_tokens":8000,
+              "hard_token_limit":8000,
+              "max_concurrency":2,
+              "budget_extension_count":0,
+              "budget_extended_tokens":0,
+              "created_at":100,
+              "proposed_at":100,
+              "finished_at":150,
+              "items":[]
+            }
+        """.trimIndent()
+
+        val plan = projectDispatchPlan(
+            events = listOf(
+                event(
+                    taskId = null,
+                    seq = 10,
+                    type = "plan.completed",
+                    payloadJson = completed,
+                ),
+            ),
+        )
+
+        assertTrue(plan == null)
     }
 
     @Test

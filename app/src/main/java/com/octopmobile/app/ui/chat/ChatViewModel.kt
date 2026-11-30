@@ -1397,10 +1397,9 @@ internal fun projectTaskApprovals(
 
 internal fun projectDispatchPlan(
     events: List<ConversationEventEntity>,
-    nowSeconds: Long = System.currentTimeMillis() / 1_000,
     excludePlanId: String? = null,
 ): DispatchPlanDto? {
-    val latestByPlan = events
+    val activePlans = events
         .asSequence()
         .filter { it.eventType.startsWith("plan.") && it.payloadJson != null }
         .mapNotNull { event ->
@@ -1416,26 +1415,29 @@ internal fun projectDispatchPlan(
         .mapValues { (_, entries) -> entries.maxBy { it.first } }
         .values
         .filter { (_, plan) ->
-            if (plan.planId == excludePlanId) return@filter false
-            val terminal = plan.status in setOf(
-                "rejected",
-                "completed",
-                "partial",
-                "failed",
-                "cancelled",
-            )
-            !terminal || nowSeconds - (plan.finishedAt ?: plan.proposedAt) <= 24 * 60 * 60
+            plan.planId != excludePlanId && plan.status !in DispatchPlanTerminalStatuses
         }
-    return latestByPlan
+    return activePlans
         .filter { it.second.status == "awaiting_approval" }
         .maxByOrNull { it.first }
         ?.second
-        ?: latestByPlan
+        ?: activePlans
             .filter { it.second.status in setOf("executing", "approved") }
             .maxByOrNull { it.first }
             ?.second
-        ?: latestByPlan.maxByOrNull { it.first }?.second
 }
+
+/**
+ * 已结束的计划不再自动占用会话底部：结果已经由任务卡和会话消息承载，
+ * 旧计划反复弹出会挡住最新对话，而且关闭一张还会回退到上一张。
+ */
+private val DispatchPlanTerminalStatuses = setOf(
+    "rejected",
+    "completed",
+    "partial",
+    "failed",
+    "cancelled",
+)
 
 private val DispatchPlanJson = Json {
     ignoreUnknownKeys = true
