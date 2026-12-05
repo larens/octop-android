@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "OctopMobile"
+rootProject.name = "linoni-assistant"
 include(":app")

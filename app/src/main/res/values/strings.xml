@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Octop</string>
+    <string name="app_name">Linoni</string>
 
     <!-- Setup -->
     <string name="setup_title">Connect to your Octop</string>
@@ -52,12 +52,12 @@
     <string name="settings_me_title">Me</string>
     <string name="settings_profile">Personal information</string>
     <string name="settings_profile_account">My account</string>
-    <string name="settings_about_title">About Octop-android</string>
+    <string name="settings_about_title">About Linoni</string>
     <string name="settings_current_version">Current version</string>
     <string name="settings_project">Project homepage</string>
-    <string name="settings_about_description">Octop Android is a native Android workbench for self-hosted Octop AI assistants. One APK can connect to any instance and brings conversations, calendar, Today, scheduled tasks, memory, and daily diaries into one executable workflow. After signing in, assign work from your phone, inspect agent reasoning and tool execution, and let the server organize schedules and retain long-term memory.</string>
+    <string name="settings_about_description">Linoni Personal Assistant is your gentle thought muse. This native Android client connects to a self-hosted Octop instance and brings conversations, calendar, Today, scheduled tasks, memory, and daily diaries into one executable workflow. After signing in, assign work from your phone, inspect agent reasoning and tool execution, and let the server organize schedules and retain long-term memory.</string>
     <string name="settings_open_source_version">Open-source build</string>
-    <string name="settings_copyright">Copyright © 2026 Octop Mobile. MIT License.</string>
+    <string name="settings_copyright">Copyright © 2026 Linoni. MIT License.</string>
     <string name="settings_license">Licensed under the MIT License.</string>
     <string name="settings_no_host">Not configured</string>
     <string name="settings_external_opened">Opened in browser.</string>
@@ -96,7 +96,7 @@
     <string name="settings_notification_title">Message notifications</string>
     <string name="settings_notification_summary">Task results, confirmation requests and scheduled tasks.</string>
     <string name="settings_notification_master">System notifications</string>
-    <string name="settings_notification_master_summary">Allow Octop to show progress, task and reminder notifications.</string>
+    <string name="settings_notification_master_summary">Allow Linoni to show progress, task and reminder notifications.</string>
     <string name="settings_notification_task_result">Task result notifications</string>
     <string name="settings_notification_task_result_summary">Notify when a running task completes.</string>
     <string name="settings_notification_confirmation">Task confirmation notifications</string>
@@ -114,8 +114,8 @@
     <string name="settings_server_relogin_note">Changing the instance address clears cookies, cached conversations and the current login token.</string>
     <string name="settings_logout_title">Sign out?</string>
     <string name="settings_logout_confirm">Cookies, the local mirror and the current session will be cleared. The server address is kept.</string>
-    <string name="settings_no_account">Octop user</string>
-    <string name="settings_about_octop">Octop Android is an open-source native client for a self-hosted Octop AI assistant.</string>
+    <string name="settings_no_account">Linoni user</string>
+    <string name="settings_about_octop">Linoni Assistant is an open-source native client for a self-hosted Octop AI assistant.</string>
 
     <!-- Common -->
     <string name="action_open_in_browser">Open in browser</string>
@@ -191,7 +191,6 @@
     <string name="chat_payment_qr_failed">The QR code could not be loaded. Use the button below to open WeChat.</string>
     <string name="chat_payment_open_failed">WeChat payment could not be opened. Make sure WeChat is installed and try again.</string>
     <string name="chat_payment_security_hint">Only for this Luckin order. Do not share this payment code.</string>
-    <string name="settings_web_fallback">Open web interface</string>
     <string name="settings_data_sources">Data sources</string>
     <string name="settings_mobile_data_title">Connected apps</string>
     <string name="settings_mobile_data_summary">Choose which phone capabilities the Agent may use. iOS, Mac, and Windows arrive in later releases.</string>
@@ -431,7 +430,7 @@
     <string name="connector_section_windows">Windows</string>
     <string name="connector_planned_badge">Later</string>
     <string name="connector_companion_title">Why can’t I connect these yet?</string>
-    <string name="connector_companion_body">iOS and Mac data must be read by an Octop client running on those systems and authorized by you. This Android app will not pretend they are connected; they will arrive through a companion-device sync bridge in a later release.</string>
+    <string name="connector_companion_body">iOS and Mac data must be read by a Linoni client running on those systems and authorized by you. This Android app will not pretend they are connected; they will arrive through a companion-device sync bridge in a later release.</string>
     <string name="connector_add_title">Add apps</string>
     <string name="connector_add_body">This Android release starts with system apps. iOS, Mac, and Windows require their own clients. Third-party cloud services remain available through Connectors.</string>
     <string name="connector_search_open">Search apps</string>
@@ -760,7 +759,7 @@
     <string name="mobile_data_sources_title">Available apps</string>
     <string name="mobile_data_preview_title">Recent connected data</string>
     <string name="mobile_data_preview_empty_title">No connected data yet</string>
-    <string name="mobile_data_preview_empty_body">Enable an app, or share something to Octop from WeChat, a browser, or another app.</string>
+    <string name="mobile_data_preview_empty_body">Enable an app, or share something to Linoni from WeChat, a browser, or another app.</string>
     <string name="mobile_data_storage_title">Storage</string>
     <string name="mobile_data_cache_summary">Attachment cache is using %1$s.</string>
     <string name="mobile_data_clear_cache_action">Clear</string>
@@ -858,8 +857,8 @@
     <string name="memory_diary_signature">Written by %1$s</string>
     <string name="action_back">Back</string>
     <string name="action_close">Close</string>
-    <string name="health_permissions_rationale_title">How Octop uses health data</string>
-    <string name="health_permissions_rationale_body">With your permission, Octop reads steps, sleep, exercise, heart rate, resting heart rate, oxygen saturation, HRV, active calories, distance, and floors climbed from Health Connect to prepare a morning sleep review and an evening health summary. Background read access lets the scheduled morning and evening sync run while Octop is not open. Stress is only shown as an HRV reference, never as a direct stress measurement. Health Connect has no standard standing record, so missing standing data is shown as unavailable instead of zero. Octop does not write or delete Health Connect data. Collected items are encrypted on this device and remain here until your configured server explicitly accepts them. You can revoke access at any time in Health Connect.</string>
+    <string name="health_permissions_rationale_title">How Linoni uses health data</string>
+    <string name="health_permissions_rationale_body">With your permission, Linoni reads steps, sleep, exercise, heart rate, resting heart rate, oxygen saturation, HRV, active calories, distance, and floors climbed from Health Connect to prepare a morning sleep review and an evening health summary. Background read access lets the scheduled morning and evening sync run while Linoni is not open. Stress is only shown as an HRV reference, never as a direct stress measurement. Health Connect has no standard standing record, so missing standing data is shown as unavailable instead of zero. Linoni does not write or delete Health Connect data. Collected items are encrypted on this device and remain here until your configured server explicitly accepts them. You can revoke access at any time in Health Connect.</string>
 
     <!-- Automations (server cron, docs/spec.md §23.3, protocol §5.5) -->
     <string name="tasks_refresh">Refresh tasks and recommendations</string>

@@ -1,12 +1,12 @@
 <div align="center">
 
-# Octop Android
+# Linoni Assistant
 
-**面向自托管 [Octop](https://github.com/TencentCloud/Octop) 的原生 Android 工作台。**
+**Linoni Personal Assistant — your gentle thought muse.**
 
-一个 APK 连接任意实例，把**主会话 Router、日程、Today、任务、记忆与日记**串成一条可执行的工作流。
+Linoni 是自研的个人助理，仅服务端基于开源 [Octop](https://github.com/TencentCloud/Octop) 能力。Android 客户端、交互与工作流由 Linoni 自研；一个 APK 连接自己的 Linoni 服务端，把**主会话 Router、日程、Today、任务、记忆与日记**串成一条可执行的工作流。
 
-[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/octop-android/releases)
+[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/linoni-assistant/releases)
 [![platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84)](#快速开始)
 [![license](https://img.shields.io/badge/license-MIT-111827)](LICENSE)
 
@@ -14,9 +14,9 @@
 
 </div>
 
-![Octop Android overview](assets/readme/octop-overview.svg)
+![Linoni Assistant overview](assets/readme/octop-overview.svg)
 
-它不是只包一层 WebView 的网页壳。装上、填入自己的 Octop 域名、登录后，你可以在手机上直接派活，看到 Agent 的思考、工具调用和真实执行结果；也可以让服务端按计划替你整理日程、生成日报，并把结果沉淀为长期记忆。
+它不是只包一层 WebView 的网页壳。装上、填入自己的 Linoni 服务端地址、登录后，你可以在手机上直接派活，看到 Agent 的思考、工具调用和真实执行结果；也可以让服务端按计划替你整理日程、生成日报，并把结果沉淀为长期记忆。
 
 当前移动端版本：**v3.0.0**。这一版把稳定主会话设为默认入口：Router 在一条时间线里决定直接回答、生成只读计划或发起任务审批，具体执行交给隐藏 Worker 和可选专家，结果再回到主会话。上下文压缩摘要会同步沉淀到服务端长期记忆，任务页按 `推荐 / 进行中 / 已暂停 / 已完成` 组织，设置页的“内容”分组集中提供产物、知识库和 Token 统计，四个主页页头统一提供助手设置入口。角色卡把调研、分析等角色绑定到不同的专家 Agent，只读 MCP 工具按白名单限定，设置页里可以直接查看和更换专家。
 
@@ -31,13 +31,13 @@
 | **记忆与总结日记** | 查看服务端画像、最近 7 天日记和每天从会话里提炼出的收获 |
 | **内容与统计** | 在设置里查看跨会话产物、服务端 Token 用量和知识库文档，按时间范围、专家和模型拆分用量 |
 | **连接应用** | 按来源授权系统日历、使用时间、通讯录、文件、位置、通知、短信和闹钟；iOS/Mac 分期接入 |
-| **系统集成** | 分享入口、App Shortcuts、深链、长任务前台通知和 WebView 兜底 |
+| **系统集成** | 分享入口、App Shortcuts、深链和长任务前台通知 |
 
 ## 系统架构
 
-![Octop Android system architecture](assets/readme/octop-architecture.svg)
+![Linoni Assistant system architecture](assets/readme/octop-architecture.svg)
 
-移动端主要负责呈现、缓存和系统数据采集；会话真值、路由决策、任务执行和 Today 投影都在你自己的 Octop 实例里。
+移动端主要负责呈现、缓存和系统数据采集；会话真值、路由决策、任务执行和 Today 投影都在 Linoni 服务端里，服务端基于开源 Octop 的会话与执行能力构建。
 
 | 层 | 负责 | 不负责 |
 |----|------|--------|
@@ -97,7 +97,7 @@ Router 的预算、并发、重试和写入能力由服务端配置控制。默�
 
 ## 日程与 Today：按时间和紧迫度收束今天
 
-Android 端以只读方式读取系统日历，窗口覆盖过去 7 天到未来 90 天。已同步到系统日历的飞书日程也会随系统日历进入这条链路；Octop 不会在手机端直接申请飞书账号权限。
+Android 端以只读方式读取系统日历，窗口覆盖过去 7 天到未来 90 天。已同步到系统日历的飞书日程也会随系统日历进入这条链路；Linoni 不会在手机端直接申请飞书账号权限。
 
 Today 不把所有事项平铺成一张清单，而是先判断什么现在最值得处理：
 
@@ -126,7 +126,7 @@ Today 不把所有事项平铺成一张清单，而是先判断什么现在最�
 
 App 会调用 Agent 把这句话拆成任务标题、触发规则和执行内容。之后同样可以用自然语言修改、暂停、恢复或删除任务。
 
-- **服务端执行**：任务由 Octop 服务端调度，手机关机或 App 被关闭都不会停止。
+- **服务端执行**：任务由 Linoni 服务端调度，手机关机或 App 被关闭都不会停止。
 - **多种排期**：支持 cron、固定间隔、一次性时间和连接器事件。
 - **结果回到 Today**：同一个任务重复运行会更新同一张卡，不会每天堆一张重复结果。
 - **任务控制面**：任务卡展示排队、读取分析、整理信息、重试和失败等状态；结果回到主会话，可继续追问同一个 Worker。
@@ -165,7 +165,7 @@ Token 统计和知识库目前都是只读视图，直接读取服务端对应�
 
 ## 健康一览
 
-健康数据采用“服务端优先”的架构：小米运动健康云同步到 Octop 服务端，写入 `mobile_events`，再由服务端生成 Today 卡片。Android 只读取自己的 Octop 登录态，不接触小米账号、Cookie、`passToken`、`serviceToken` 或 `ssecurity`。
+健康数据采用“服务端优先”的架构：小米运动健康云同步到 Linoni 服务端，写入 `mobile_events`，再由服务端生成 Today 卡片。Android 只读取自己的 Linoni 登录态，不接触小米账号、Cookie、`passToken`、`serviceToken` 或 `ssecurity`。
 
 - **晨间提醒**：约 07:35 回顾昨晚睡眠，打开后查看睡眠时长、深睡占比和是否接近 8 小时目标。
 - **晚间总结**：约 19:35 汇总当天步数、心率、血氧、压力、有效站立和运动，并给出生活方式建议。
@@ -177,16 +177,16 @@ Token 统计和知识库目前都是只读视图，直接读取服务端对应�
 
 ## 快速开始
 
-1. 从 [Releases](https://github.com/larens/octop-android/releases) 下载最新 `octop-native.apk`（当前 v3.0.0）。
+1. 从 [Releases](https://github.com/larens/linoni-assistant/releases) 下载最新 `Linoni.apk`（当前 v3.0.0）。
 2. 安装 APK；首次安装可能需要允许“安装未知来源应用”。
-3. 填入实例地址，例如 `https://octop.example.com`，然后连接并登录。
+3. 填入 Linoni 服务端地址，例如 `https://linoni.example.com`，然后连接并登录。
    - 会自动补全 `https://` 并去掉尾部 `/`
-   - 实例必须部署在域名根路径，不支持 `https://example.com/octop` 这类子路径
+   - 服务端必须部署在域名根路径，不支持 `https://example.com/octop` 这类子路径
 4. 登录后从底部的“会话 / Today / 任务 / 记忆”开始使用。
 
 地址和登录态会被记住。连接页可以修改实例，或为可信内网开启“允许明文 HTTP”（默认关闭）；设置页可以查看角色卡与专家绑定，在“内容”分组查看产物、知识库和 Token 统计，或退出登录。
 
-长按桌面图标可以直接新建任务、录制语音笔记或拍照。其他 App 通过系统分享菜单发送内容到 Octop 时，可以选“问 Agent”或“存入收集箱”。
+长按桌面图标可以直接新建任务、录制语音笔记或拍照。其他 App 通过系统分享菜单发送内容到 Linoni 时，可以选“问 Agent”或“存入收集箱”。
 
 ### 可选的 TWA
 
@@ -200,7 +200,7 @@ Token 统计和知识库目前都是只读视图，直接读取服务端对应�
 
 ## 服务端要求
 
-至少满足：
+Linoni 服务端基于开源 Octop 构建，至少满足：
 
 1. 公网可访问并启用 HTTPS；客户端默认拒绝明文 HTTP。
 2. Nginx 正确转发 WebSocket 与 SSE，并关闭 `proxy_buffering`，否则流式输出会卡住后一次性刷出。
@@ -272,7 +272,7 @@ python3 configure_router_roles.py
 
 | 权限 | 用途 | 是否必需 |
 |------|------|----------|
-| `INTERNET` | 访问你配置的 Octop 实例 | 必需 |
+| `INTERNET` | 访问你配置的 Linoni 服务端 | 必需 |
 | `RECORD_AUDIO` | 语音输入和语音笔记 | 可选，可拒绝 |
 | `CAMERA` | 拍照后作为会话附件 | 可选，可拒绝 |
 | `READ_CALENDAR` | 只读同步系统日历到 Today | 可选，可拒绝 |
@@ -323,7 +323,7 @@ GitHub Actions：
 ```text
 app/src/main/java/com/octopmobile/app/
   data/                 # REST / WebSocket / SSE、DTO、Room、Repository 与系统连接器
-  ui/                   # Compose：主会话、Today、任务、记忆、设置和 WebView 兜底
+  ui/                   # Compose：主会话、Today、任务、记忆、设置和 WebView 兼容层
   service/              # 回合前台服务与通知
   web/                  # WebView 客户端与页面交互适配
 server-patches/
@@ -361,7 +361,7 @@ twa/                    # 可选的 TWA 构建
 - Today 的实时提醒依赖前台 WebSocket；进程被杀后的厂商推送、安静时段和每日通知上限尚未完整落地。
 - 晨晚健康提醒使用 WorkManager，系统省电策略可能让实际触发时间晚于 07:35 / 19:35。
 - 小米健康云链路不是公开稳定 API，可能失效；当前不支持通过 Health Connect 或 Keep 直接采集。
-- 原生界面缺少某个功能时可以打开网页版兜底，但网页版仍要求实例本身兼容。
+- 部分高级功能仍只在网页端可用，原生界面暂未提供入口。
 - 暂无 iOS 客户端。
 
 ## 参与开发

@@ -9,7 +9,7 @@
 
     <shortcut
         android:enabled="true"
-        android:icon="@drawable/ic_launcher_foreground"
+        android:icon="@mipmap/ic_launcher"
         android:shortcutId="new_thread"
         android:shortcutLongLabel="@string/shortcut_new_thread_long"
         android:shortcutShortLabel="@string/shortcut_new_thread_short">
@@ -21,7 +21,7 @@
 
     <shortcut
         android:enabled="true"
-        android:icon="@drawable/ic_launcher_foreground"
+        android:icon="@mipmap/ic_launcher"
         android:shortcutId="take_photo"
         android:shortcutLongLabel="@string/shortcut_camera_long"
         android:shortcutShortLabel="@string/shortcut_camera_short">

@@ -23,7 +23,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,12 +46,11 @@ import com.octopmobile.app.ui.asText
  * 登录页（docs/spec.md §11 M1）。
  *
  * 右上角没有「跳过」：没有令牌就既拉不到 agent 也开不了 WS。真要绕开原生界面，
- * 底部的「打开网页版」仍然通（方案 C 的兜底通道）。
+ * 由连接向导处理服务端配置。
  */
 @Composable
 fun LoginScreen(
     onLoggedIn: () -> Unit,
-    onOpenWeb: () -> Unit,
 ) {
     val viewModel: LoginViewModel = viewModel(factory = LoginViewModel.Factory)
     val state = viewModel.uiState
@@ -69,7 +67,7 @@ fun LoginScreen(
                 // 同时含 IME，所以键盘弹起时按钮和报错都还能滚上来，不会被盖住。
                 .safeDrawingPadding()
                 // 系统最大字号时这一列会高过一屏，必须可滚 —— 否则顶部的标题和底部的
-                // 「打开网页版」两头都会被裁掉。
+                // 提交按钮会被裁掉。
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 24.dp)
                 .padding(vertical = 32.dp),
@@ -164,10 +162,6 @@ fun LoginScreen(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-            TextButton(onClick = onOpenWeb, enabled = !state.submitting) {
-                Text(stringResource(R.string.settings_web_fallback))
-            }
         }
     }
 }

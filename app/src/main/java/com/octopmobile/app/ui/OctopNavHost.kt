@@ -1,9 +1,7 @@
 package com.octopmobile.app.ui
 
-import android.content.Intent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -25,7 +23,6 @@ import com.octopmobile.app.ui.settings.ServerSettingsScreen
 import com.octopmobile.app.ui.settings.SettingsScreen
 import com.octopmobile.app.ui.settings.TokenStatsScreen
 import com.octopmobile.app.ui.settings.VoiceSettingsScreen
-import com.octopmobile.app.ui.web.WebViewActivity
 import com.octopmobile.app.ui.workbench.WorkbenchScreen
 import com.octopmobile.app.ui.workbench.WorkbenchTab
 import com.octopmobile.app.ui.workbench.routeValue
@@ -49,11 +46,6 @@ fun OctopNavHost(
     onPendingRouteConsumed: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
-    val context = LocalContext.current
-    val openWeb: () -> Unit = {
-        context.startActivity(Intent(context, WebViewActivity::class.java))
-    }
-
     NavHost(navController = navController, startDestination = startDestination) {
 
         composable(Routes.CONNECT) {
@@ -74,7 +66,6 @@ fun OctopNavHost(
                         popUpTo(Routes.LOGIN) { inclusive = true }
                     }
                 },
-                onOpenWeb = openWeb,
             )
         }
 

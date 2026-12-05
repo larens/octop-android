@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Octop</string>
+    <string name="app_name">Linoni</string>
 
     <!-- Setup -->
     <string name="setup_title">连接你的 Octop</string>
@@ -52,12 +52,12 @@
     <string name="settings_me_title">我的</string>
     <string name="settings_profile">个人信息</string>
     <string name="settings_profile_account">我的账号</string>
-    <string name="settings_about_title">关于 Octop-android</string>
+    <string name="settings_about_title">关于 Linoni</string>
     <string name="settings_current_version">当前版本</string>
     <string name="settings_project">项目主页</string>
-    <string name="settings_about_description">Octop Android 是面向自托管 Octop AI 助手的原生 Android 工作台。一个 APK 可以连接任意实例，把会话、日程、Today、定时任务、记忆和总结日记串成可执行的工作流。登录后可以直接在手机上派活、查看 Agent 的思考和工具执行结果，也可以让服务端按计划整理日程并沉淀长期记忆。</string>
+    <string name="settings_about_description">Linoni Personal Assistant — your gentle thought muse。面向自托管 Octop AI 助手的原生 Android 助手。一个 APK 可以连接任意实例，把会话、日程、Today、定时任务、记忆和总结日记串成可执行的工作流。登录后可以直接在手机上派活、查看 Agent 的思考和工具执行结果，也可以让服务端按计划整理日程并沉淀长期记忆。</string>
     <string name="settings_open_source_version">开源版本</string>
-    <string name="settings_copyright">Copyright © 2026 Octop Mobile. MIT License.</string>
+    <string name="settings_copyright">Copyright © 2026 Linoni. MIT License.</string>
     <string name="settings_license">基于 MIT 协议开源。</string>
     <string name="settings_no_host">未配置</string>
     <string name="settings_external_opened">已在浏览器中打开。</string>
@@ -96,7 +96,7 @@
     <string name="settings_notification_title">消息通知设置</string>
     <string name="settings_notification_summary">任务结果、待确认与定时任务通知。</string>
     <string name="settings_notification_master">系统通知</string>
-    <string name="settings_notification_master_summary">允许 Octop 显示进度、任务和提醒通知。</string>
+    <string name="settings_notification_master_summary">允许 Linoni 显示进度、任务和提醒通知。</string>
     <string name="settings_notification_task_result">任务结果通知</string>
     <string name="settings_notification_task_result_summary">任务执行完成时提醒我。</string>
     <string name="settings_notification_confirmation">任务待确认通知</string>
@@ -114,8 +114,8 @@
     <string name="settings_server_relogin_note">修改实例地址会清理 Cookie、本地会话缓存和当前登录令牌。</string>
     <string name="settings_logout_title">退出登录？</string>
     <string name="settings_logout_confirm">将清理 Cookie、本地镜像和当前会话，服务端地址会保留。</string>
-    <string name="settings_no_account">Octop 用户</string>
-    <string name="settings_about_octop">Octop Android 是面向自建 Octop AI 助手的开源原生客户端。</string>
+    <string name="settings_no_account">Linoni 用户</string>
+    <string name="settings_about_octop">Linoni Assistant 是面向自建 Octop AI 助手的开源原生客户端。</string>
 
     <!-- Common -->
     <string name="action_open_in_browser">在浏览器中打开</string>
@@ -191,7 +191,6 @@
     <string name="chat_payment_qr_failed">二维码加载失败，请用下方按钮打开微信支付。</string>
     <string name="chat_payment_open_failed">无法打开微信支付，请确认已安装微信后重试。</string>
     <string name="chat_payment_security_hint">仅用于本次瑞幸订单，请勿分享支付码。</string>
-    <string name="settings_web_fallback">打开网页版</string>
     <string name="settings_data_sources">数据来源</string>
     <string name="settings_mobile_data_title">连接应用</string>
     <string name="settings_mobile_data_summary">选择可被 Agent 使用的应用数据；iOS、Mac 与 Windows 应用将在后续版本接入。</string>
@@ -431,7 +430,7 @@
     <string name="connector_section_windows">Windows</string>
     <string name="connector_planned_badge">后续版本</string>
     <string name="connector_companion_title">为什么现在还不能连接？</string>
-    <string name="connector_companion_body">iOS 和 Mac 数据需要运行在对应系统中的 Octop 客户端读取，并由你单独授权。Android 端不会伪装成已连接；后续会通过伴随端和设备同步链路接入。</string>
+    <string name="connector_companion_body">iOS 和 Mac 数据需要运行在对应系统中的 Linoni 客户端读取，并由你单独授权。Android 端不会伪装成已连接；后续会通过伴随端和设备同步链路接入。</string>
     <string name="connector_add_title">添加应用</string>
     <string name="connector_add_body">当前 Android 版先接入系统应用。iOS、Mac 和 Windows 需要对应系统的客户端；第三方云服务请继续在「连接器」中配置。</string>
     <string name="connector_search_open">搜索应用</string>
@@ -760,7 +759,7 @@
     <string name="mobile_data_sources_title">可连接的应用</string>
     <string name="mobile_data_preview_title">最近连接预览</string>
     <string name="mobile_data_preview_empty_title">还没有连接数据</string>
-    <string name="mobile_data_preview_empty_body">开启一个应用，或从微信、浏览器和其他应用分享到 Octop。</string>
+    <string name="mobile_data_preview_empty_body">开启一个应用，或从微信、浏览器和其他应用分享到 Linoni。</string>
     <string name="mobile_data_storage_title">存储空间</string>
     <string name="mobile_data_cache_summary">附件缓存已占用 %1$s。</string>
     <string name="mobile_data_clear_cache_action">清理</string>
@@ -858,8 +857,8 @@
     <string name="memory_diary_signature">由 %1$s 写下</string>
     <string name="action_back">返回</string>
     <string name="action_close">关闭</string>
-    <string name="health_permissions_rationale_title">Octop 如何使用健康数据</string>
-    <string name="health_permissions_rationale_body">经你授权后，Octop 会从 Health Connect 读取步数、睡眠、运动、心率、静息心率、血氧、HRV、活动热量、距离和爬楼数据，用于生成晨间睡眠回顾与晚间健康总结。后台读取权限用于在 App 未打开时执行晨晚同步。压力仅以 HRV 作为参考，不会伪装成压力测量；当前 Health Connect 标准没有站立记录，缺少时会如实显示“设备未提供”。Octop 不会写入或删除 Health Connect 数据。采集内容会在本机加密，并仅在你配置的服务端明确接收后从待同步队列移除。你可以随时在 Health Connect 中撤销授权。</string>
+    <string name="health_permissions_rationale_title">Linoni 如何使用健康数据</string>
+    <string name="health_permissions_rationale_body">经你授权后，Linoni 会从 Health Connect 读取步数、睡眠、运动、心率、静息心率、血氧、HRV、活动热量、距离和爬楼数据，用于生成晨间睡眠回顾与晚间健康总结。后台读取权限用于在 App 未打开时执行晨晚同步。压力仅以 HRV 作为参考，不会伪装成压力测量；当前 Health Connect 标准没有站立记录，缺少时会如实显示“设备未提供”。Linoni 不会写入或删除 Health Connect 数据。采集内容会在本机加密，并仅在你配置的服务端明确接收后从待同步队列移除。你可以随时在 Health Connect 中撤销授权。</string>
 
     <!-- Automations (server cron, docs/spec.md §23.3, protocol §5.5) -->
     <string name="tasks_refresh">刷新任务和推荐</string>

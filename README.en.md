@@ -1,12 +1,12 @@
 <div align="center">
 
-# Octop Android
+# Linoni Assistant
 
-**A native Android workbench for self-hosted [Octop](https://github.com/TencentCloud/Octop).**
+**Linoni Personal Assistant — your gentle thought muse.**
 
-One APK, any instance — Router main conversation, calendar, Today, tasks, memory, and daily diaries in one executable workflow.
+Linoni is a self-developed personal assistant; only the server layer builds on the open-source [Octop](https://github.com/TencentCloud/Octop) capability. The Android client, interaction model, and workflows are built by Linoni. One APK connects to your Linoni server and brings **Router main conversation, calendar, Today, tasks, memory, and daily diaries** into one executable workflow.
 
-[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/octop-android/releases)
+[![version](https://img.shields.io/badge/version-3.0.0-2563eb)](https://github.com/larens/linoni-assistant/releases)
 [![platform](https://img.shields.io/badge/platform-Android%208.0%2B-3ddc84)](#getting-started)
 [![license](https://img.shields.io/badge/license-MIT-111827)](LICENSE)
 
@@ -14,9 +14,9 @@ One APK, any instance — Router main conversation, calendar, Today, tasks, memo
 
 </div>
 
-![Octop Android overview](assets/readme/octop-overview.svg)
+![Linoni Assistant overview](assets/readme/octop-overview.svg)
 
-It is more than a WebView wrapper. Install the app, enter your Octop domain, and sign in. You can assign work from your phone, watch the agent reason and call tools, inspect real execution results, and let the server organize your calendar, produce daily reviews, and retain useful context over time.
+It is more than a WebView wrapper. Install the app, enter your Linoni server address, and sign in. You can assign work from your phone, watch the agent reason and call tools, inspect real execution results, and let the server organize your calendar, produce daily reviews, and retain useful context over time.
 
 Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into Recommended / In progress / Paused / Completed, while Settings → Content collects artifacts, knowledge bases, and token usage, and all four main pages expose the assistant settings entry. Role cards bind roles such as research and analysis to specific expert agents; read-only MCP tools are limited by an allowlist and can be reviewed or reassigned from Settings.
 
@@ -31,13 +31,13 @@ Current mobile version: **v3.0.0**. This release makes the stable main conversat
 | **Memory and daily diaries** | Review the server-maintained profile, the last seven days of diaries, and lessons distilled from conversations |
 | **Content and usage** | Review cross-conversation artifacts, server-side token usage, and knowledge-base documents from Settings; break usage down by time range, expert, and model |
 | **Connected apps** | Authorize calendar, usage, contacts, files, location, notifications, SMS, and alarms per source; iOS/Mac follow in phases |
-| **System integration** | Share target, App Shortcuts, deep links, long-running foreground notifications, and a WebView fallback |
+| **System integration** | Share target, App Shortcuts, deep links, and long-running foreground notifications |
 
 ## Architecture
 
-![Octop Android system architecture](assets/readme/octop-architecture.svg)
+![Linoni Assistant system architecture](assets/readme/octop-architecture.svg)
 
-The phone mainly presents, caches, and collects system data. The conversation source of truth, routing decisions, task execution, and Today projections all live in your own Octop instance.
+The phone mainly presents, caches, and collects system data. The conversation source of truth, routing decisions, task execution, and Today projections all live in the Linoni server, which is built on the open-source Octop conversation and execution capability.
 
 | Layer | Responsibility | Not responsible for |
 |-------|----------------|---------------------|
@@ -87,7 +87,7 @@ The Conversations tab opens the stable main conversation for the current agent. 
 - **Background execution**: Tasks run in the background and return as task or plan cards. Failures and retries have explicit states and are never presented as completed.
 - **Task-level approvals**: Side-effect writes get their own approval cards. Multiple tasks can wait at once without reusing Thread HITL to pause the whole main conversation.
 - **Stop a turn**: An active turn can be cancelled when it is no longer useful.
-- **Attachments**: Send files and images, take a photo, record a voice note, or share text, images, and files into Octop from another app.
+- **Attachments**: Send files and images, take a photo, record a voice note, or share text, images, and files into Linoni from another app.
 - **Multiple agents**: Mention an expert as `@ExpertName` to target that expert manually. With butler dispatch enabled, the Router can also select experts from the plan and mark results “Assigned to X.”
 - **Conversation management**: Rename, pin, delete, or bulk-delete conversations. The server remains authoritative while Room keeps a local mirror and streaming state.
 - **Long-running work**: A foreground service keeps a progress notification alive while a turn is running.
@@ -97,7 +97,7 @@ Conversations are not just chat logs. Tool calls, approvals, and results stay at
 
 ## Calendar and Today: collapse the day into what matters now
 
-The Android app reads the system calendar in read-only mode, covering seven days in the past and ninety days ahead. Feishu events that have already been synced to the system calendar enter the same pipeline; Octop does not request Feishu account access directly on the phone.
+The Android app reads the system calendar in read-only mode, covering seven days in the past and ninety days ahead. Feishu events that have already been synced to the system calendar enter the same pipeline; Linoni does not request Feishu account access directly on the phone.
 
 Today prioritizes information instead of presenting a flat list:
 
@@ -126,7 +126,7 @@ The Tasks tab groups work into Recommended, In progress, Paused, and Completed. 
 
 The app asks the agent to turn that request into a task title, trigger rule, and execution prompt. Later changes, pauses, resumes, and deletions can also be expressed in natural language.
 
-- **Server-side execution**: Octop schedules the task. Turning off the phone or closing the app does not stop it.
+- **Server-side execution**: Linoni schedules the task. Turning off the phone or closing the app does not stop it.
 - **Multiple schedules**: Cron, fixed intervals, one-off times, and connector events are supported.
 - **Results return to Today**: Repeated runs update the same card instead of piling up duplicate results every day.
 - **Task control plane**: Task cards show queued, reading, gathering, retrying, and failed states. Results return to the main conversation and can follow up with the same Worker.
@@ -165,7 +165,7 @@ The local data layer also supports four structured memory types: people, project
 
 ## Health at a glance
 
-Health data is server-first. Xiaomi Fitness data syncs into the Octop server, is written to `mobile_events`, and is projected into Today cards. Android only uses its own Octop login and never receives Xiaomi account cookies, `passToken`, `serviceToken`, or `ssecurity`.
+Health data is server-first. Xiaomi Fitness data syncs into the Linoni server, is written to `mobile_events`, and is projected into Today cards. Android only uses its own Linoni login and never receives Xiaomi account cookies, `passToken`, `serviceToken`, or `ssecurity`.
 
 - **Morning reminder**: Around 07:35, review last night's sleep duration, deep-sleep share, and progress toward an eight-hour target.
 - **Evening summary**: Around 19:35, summarize the day's steps, heart rate, blood oxygen, stress, effective standing, and exercise, then provide lifestyle suggestions.
@@ -177,16 +177,16 @@ The Android manifest **does not request Health Connect permissions**, and the ph
 
 ## Getting started
 
-1. Download the latest `octop-native.apk` from [Releases](https://github.com/larens/octop-android/releases) (currently v3.0.0).
+1. Download the latest `Linoni.apk` from [Releases](https://github.com/larens/linoni-assistant/releases) (currently v3.0.0).
 2. Install it. You may need to allow installation from unknown sources.
-3. Enter your instance address, for example `https://octop.example.com`, then connect and sign in.
+3. Enter your Linoni server address, for example `https://linoni.example.com`, then connect and sign in.
    - `https://` is added automatically and a trailing `/` is removed.
-   - The instance must be deployed at the domain root. Sub-paths such as `https://example.com/octop` are rejected.
+   - The server must be deployed at the domain root. Sub-paths such as `https://example.com/octop` are rejected.
 4. Sign in and use the four bottom tabs: Conversations, Today, Tasks, and Memory.
 
 The app remembers the address and session. The connection page lets you change the instance or enable **Allow plain HTTP** for a trusted intranet (off by default). Settings lets you review role cards and expert bindings, browse artifacts, knowledge bases, and token usage under Content, and sign out.
 
-Long-press the launcher icon to start a new task, record a voice note, or take a photo. When another app shares content to Octop, choose either **Ask the agent** or **Save to inbox**.
+Long-press the launcher icon to start a new task, record a voice note, or take a photo. When another app shares content to Linoni, choose either **Ask the agent** or **Save to inbox**.
 
 ### Optional TWA
 
@@ -200,7 +200,7 @@ Edit `twa/twa.config.json` before building. The script generates `twa/build/app-
 
 ## Server requirements
 
-At minimum:
+The Linoni server is built on open-source Octop. At minimum:
 
 1. Expose the instance publicly over HTTPS. Cleartext HTTP is denied by default.
 2. Proxy WebSocket and SSE correctly. Buffering must be disabled, or streaming replies appear to stall and then arrive all at once.
@@ -272,7 +272,7 @@ Defaults do not enable Worker dispatch, budget enforcement, or real writes. Vali
 
 | Permission | Purpose | Required |
 |------------|---------|----------|
-| `INTERNET` | Connect to the configured Octop instance | Yes |
+| `INTERNET` | Connect to the configured Linoni server | Yes |
 | `RECORD_AUDIO` | Voice input and voice notes | Optional |
 | `CAMERA` | Capture a photo as a conversation attachment | Optional |
 | `READ_CALENDAR` | Read the system calendar into Today | Optional |
@@ -323,7 +323,7 @@ GitHub Actions:
 ```text
 app/src/main/java/com/octopmobile/app/
   data/                 # REST / WebSocket / SSE, DTOs, Room, repositories, device connectors
-  ui/                   # Compose: main conversation, Today, tasks, memory, settings, WebView fallback
+  ui/                   # Compose: main conversation, Today, tasks, memory, settings, WebView compatibility layer
   service/              # Turn foreground service and notifications
   web/                  # WebView client and page interaction adapters
 server-patches/
@@ -361,7 +361,7 @@ The repository uses CodeGraph's tree-sitter symbol graph as its code map. The 20
 - Live Today updates depend on a foreground WebSocket. Vendor push after process death, quiet hours, and a daily notification cap are not fully implemented.
 - Morning and evening health reminders use WorkManager, so battery optimization may delay them beyond 07:35 and 19:35.
 - The Xiaomi health cloud path is not a stable public API and may stop working. Health Connect and Keep are not currently supported as direct phone-side sources.
-- The WebView fallback covers missing native features only when the instance's web interface remains compatible.
+- Some advanced features remain web-only and are not yet exposed in the native UI.
 - There is no iOS client.
 
 ## Contributing
