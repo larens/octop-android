@@ -25,6 +25,9 @@ object Routes {
     const val SETTINGS_NOTIFICATIONS = "settings/notifications"
     const val SETTINGS_VOICE = "settings/voice"
     const val SETTINGS_ROUTER_ROSTER = "settings/router-roster"
+    const val SETTINGS_ARTIFACTS = "settings/artifacts"
+    const val SETTINGS_KNOWLEDGE = "settings/knowledge"
+    const val SETTINGS_TOKEN_STATS = "settings/token-stats"
 
     const val ARG_AGENT_ID = "agentId"
     const val ARG_THREAD_ID = "threadId"

@@ -15,12 +15,15 @@ import com.octopmobile.app.ui.connect.ConnectScreen
 import com.octopmobile.app.ui.login.LoginScreen
 import com.octopmobile.app.ui.settings.AppearanceSettingsScreen
 import com.octopmobile.app.ui.settings.AboutSettingsScreen
+import com.octopmobile.app.ui.settings.ArtifactsSettingsScreen
+import com.octopmobile.app.ui.settings.KnowledgeBaseScreen
 import com.octopmobile.app.ui.settings.MobileDataSettingsScreen
 import com.octopmobile.app.ui.settings.NotificationSettingsScreen
 import com.octopmobile.app.ui.settings.ProfileSettingsScreen
 import com.octopmobile.app.ui.settings.RouterRosterScreen
 import com.octopmobile.app.ui.settings.ServerSettingsScreen
 import com.octopmobile.app.ui.settings.SettingsScreen
+import com.octopmobile.app.ui.settings.TokenStatsScreen
 import com.octopmobile.app.ui.settings.VoiceSettingsScreen
 import com.octopmobile.app.ui.web.WebViewActivity
 import com.octopmobile.app.ui.workbench.WorkbenchScreen
@@ -151,6 +154,9 @@ fun OctopNavHost(
                 onOpenAbout = { navController.navigate(Routes.SETTINGS_ABOUT) },
                 onOpenNotifications = { navController.navigate(Routes.SETTINGS_NOTIFICATIONS) },
                 onOpenRouterRoster = { navController.navigate(Routes.SETTINGS_ROUTER_ROSTER) },
+                onOpenArtifacts = { navController.navigate(Routes.SETTINGS_ARTIFACTS) },
+                onOpenKnowledge = { navController.navigate(Routes.SETTINGS_KNOWLEDGE) },
+                onOpenTokenStats = { navController.navigate(Routes.SETTINGS_TOKEN_STATS) },
             )
         }
 
@@ -186,6 +192,36 @@ fun OctopNavHost(
 
         composable(Routes.SETTINGS_ROUTER_ROSTER) {
             RouterRosterScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(Routes.SETTINGS_ARTIFACTS) {
+            ArtifactsSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onOpenThread = { agentId, threadId ->
+                    navController.navigate(Routes.chat(agentId, threadId))
+                },
+                onNeedsLogin = {
+                    navController.navigate(Routes.LOGIN) { popUpTo(0) }
+                },
+            )
+        }
+
+        composable(Routes.SETTINGS_KNOWLEDGE) {
+            KnowledgeBaseScreen(
+                onBack = { navController.popBackStack() },
+                onNeedsLogin = {
+                    navController.navigate(Routes.LOGIN) { popUpTo(0) }
+                },
+            )
+        }
+
+        composable(Routes.SETTINGS_TOKEN_STATS) {
+            TokenStatsScreen(
+                onBack = { navController.popBackStack() },
+                onNeedsLogin = {
+                    navController.navigate(Routes.LOGIN) { popUpTo(0) }
+                },
+            )
         }
     }
 

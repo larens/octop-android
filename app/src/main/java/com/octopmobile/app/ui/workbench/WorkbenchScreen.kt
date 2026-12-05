@@ -255,7 +255,6 @@ fun WorkbenchScreen(
                     onOpenConversation = {
                         mainConversationTarget?.let { openThread(it.agentId, it.threadId) }
                     },
-                    onOpenThread = openThread,
                     onComposerChanged = { taskComposerOpen = it },
                 )
 

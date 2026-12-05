@@ -66,7 +66,6 @@ import com.octopmobile.app.data.settings.AppSettings
 import com.octopmobile.app.data.settings.ThemeColor
 import com.octopmobile.app.data.settings.ThemeMode
 import com.octopmobile.app.ui.theme.color
-import com.octopmobile.app.ui.web.WebViewActivity
 import com.octopmobile.app.ui.workbench.MobileDataPane
 import kotlinx.coroutines.launch
 
@@ -80,12 +79,14 @@ fun SettingsScreen(
     onOpenAbout: () -> Unit,
     onOpenNotifications: () -> Unit,
     onOpenRouterRoster: () -> Unit,
+    onOpenArtifacts: () -> Unit,
+    onOpenKnowledge: () -> Unit,
+    onOpenTokenStats: () -> Unit,
     titleRes: Int = R.string.settings_title,
     showBack: Boolean = true,
 ) {
     val context = LocalContext.current
     val container = remember(context) { (context.applicationContext as OctopApp).container }
-    val host by container.prefs.host.collectAsState(initial = null)
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -111,6 +112,25 @@ fun SettingsScreen(
                     displayName = container.securePrefs.displayName ?: container.securePrefs.username,
                     username = container.securePrefs.username,
                     onClick = onOpenProfile,
+                )
+            }
+
+            SettingsGroupTitle(stringResource(R.string.settings_content_group))
+            SettingsGroup {
+                SettingsLink(
+                    title = stringResource(R.string.artifacts_title),
+                    subtitle = stringResource(R.string.settings_artifacts_summary),
+                    onClick = onOpenArtifacts,
+                )
+                SettingsLink(
+                    title = stringResource(R.string.knowledge_title),
+                    subtitle = stringResource(R.string.settings_knowledge_summary),
+                    onClick = onOpenKnowledge,
+                )
+                SettingsLink(
+                    title = stringResource(R.string.token_stats_title),
+                    subtitle = stringResource(R.string.settings_token_stats_summary),
+                    onClick = onOpenTokenStats,
                 )
             }
 
@@ -142,10 +162,6 @@ fun SettingsScreen(
                 SettingsValueRow(
                     title = stringResource(R.string.settings_current_version),
                     value = "v${BuildConfig.VERSION_NAME}",
-                )
-                SettingsLink(
-                    title = stringResource(R.string.settings_web_fallback),
-                    onClick = { openWebFallback(context, host) },
                 )
             }
         }
@@ -361,6 +377,16 @@ private fun AccountAvatar(displayName: String?, username: String?) {
             color = MaterialTheme.colorScheme.onPrimary,
         )
     }
+}
+
+@Composable
+private fun SettingsGroupTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 32.dp, top = 10.dp, bottom = 2.dp),
+    )
 }
 
 @Composable
@@ -619,14 +645,6 @@ private fun defaultSettings() = AppSettings(
     scheduledTaskNotifications = true,
     quietHoursEnabled = true,
 )
-
-private fun openWebFallback(context: Context, host: String?) {
-    if (host.isNullOrBlank()) {
-        Toast.makeText(context, context.getString(R.string.err_not_configured), Toast.LENGTH_SHORT).show()
-        return
-    }
-    context.startActivity(Intent(context, WebViewActivity::class.java))
-}
 
 private fun openProjectHome(context: Context) {
     try {

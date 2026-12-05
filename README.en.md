@@ -18,7 +18,7 @@ One APK, any instance — Router main conversation, calendar, Today, tasks, memo
 
 It is more than a WebView wrapper. Install the app, enter your Octop domain, and sign in. You can assign work from your phone, watch the agent reason and call tools, inspect real execution results, and let the server organize your calendar, produce daily reviews, and retain useful context over time.
 
-Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into In progress / Paused / Completed / Artifacts / Recommended, and all four main pages expose the assistant settings entry. Role cards bind roles such as research and analysis to specific expert agents; read-only MCP tools are limited by an allowlist and can be reviewed or reassigned from Settings.
+Current mobile version: **v3.0.0**. This release makes the stable main conversation the default entry: the Router decides whether to answer directly, propose a read-only plan, or request task approval, while hidden Workers and optional experts execute the work and return results to the main conversation. Compaction summaries are also persisted into server-side long-term memory; Tasks is grouped into Recommended / In progress / Paused / Completed, while Settings → Content collects artifacts, knowledge bases, and token usage, and all four main pages expose the assistant settings entry. Role cards bind roles such as research and analysis to specific expert agents; read-only MCP tools are limited by an allowlist and can be reviewed or reassigned from Settings.
 
 ## Core capabilities
 
@@ -29,6 +29,7 @@ Current mobile version: **v3.0.0**. This release makes the stable main conversat
 | **Role cards and experts** | Bind each role to one expert agent behind a read-only MCP allowlist; review role cards and switch experts from the phone |
 | **Calendar and Today** | Collapse calendar events, tasks, health, and followed updates into an attention inbox for what matters now |
 | **Memory and daily diaries** | Review the server-maintained profile, the last seven days of diaries, and lessons distilled from conversations |
+| **Content and usage** | Review cross-conversation artifacts, server-side token usage, and knowledge-base documents from Settings; break usage down by time range, expert, and model |
 | **Connected apps** | Authorize calendar, usage, contacts, files, location, notifications, SMS, and alarms per source; iOS/Mac follow in phases |
 | **System integration** | Share target, App Shortcuts, deep links, long-running foreground notifications, and a WebView fallback |
 
@@ -117,9 +118,9 @@ At the bottom, **Today's recap** summarizes what actually happened:
 
 The recap is not another generic daily report. It closes the loop on the day and makes the next starting point clear for tomorrow.
 
-## Tasks and artifacts: run in the background, return to the main conversation
+## Tasks: run in the background, return to the main conversation
 
-The Tasks tab first groups work into In progress, Paused, and Completed, then adds Artifacts and Recommended views. It collects Router tasks that need approval, tasks running in the background, server-scheduled cron jobs, and generated files. You do not need to learn cron first; describe the outcome and timing directly:
+The Tasks tab groups work into Recommended, In progress, Paused, and Completed. It collects Router tasks that need approval, tasks running in the background, and server-scheduled cron jobs. Agent-generated files no longer take up the Tasks tab; they live under Settings → Content → Artifacts. You do not need to learn cron first; describe the outcome and timing directly:
 
 > Every day at 7:30 AM, organize today's meetings and calendar, highlight preparation, conflicts, and anything that needs confirmation.
 
@@ -132,10 +133,19 @@ The app asks the agent to turn that request into a task title, trigger rule, and
 - **Plans and reassignment**: Complex read-only goals show the full budget and sub-Worker dependencies first; experts can be reassigned before approval, then the plan runs as approved.
 - **One-time write approval**: Side-effect actions require per-action confirmation. Approval binds the action hash and budget cap; timeouts and uncertain results are not replayed automatically.
 - **Recommended tasks**: Suggestions are generated from installed connectors and can include news briefings, inbox summaries, reading reviews, today's meetings, and tomorrow's calendar preview.
-- **Artifact workbench**: Files produced by agents are collected across conversations and can be filtered by web page, document, spreadsheet, or presentation, then previewed, downloaded, shared, traced back to the source conversation, or continued.
 - **Execution history**: Success, failure, and waiting-for-confirmation states are preserved. A failed run is not presented as completed.
 
 Recommendations are not permanent ads. If the required connector or capability is unavailable, the list shrinks or becomes empty rather than showing an entry that cannot run.
+
+## Content and usage in Settings: artifacts, knowledge bases, tokens
+
+Settings adds a **Content** group that puts the former Tasks-tab artifacts, server-side knowledge, and usage data on one level. All three are single-level entries with no second-level menu.
+
+- **Artifacts**: Files produced by agents are collected across conversations and can be filtered by web page, document, spreadsheet, or presentation, then previewed, downloaded, shared, traced back to the source conversation, or continued.
+- **Token usage**: Switch between today, 7 days, 30 days, and all time. See total tokens, input/output, cache hits, and conversation turns, plus daily usage and breakdowns by expert and model.
+- **Knowledge base**: List the server's knowledge bases, browse folders level by level, and inspect document chunk counts and plain-text previews.
+
+Token usage and knowledge bases are read-only views backed directly by the server: `GET /api/usage/summary`, `GET /api/knowledge-bases`, and the knowledge-base document list and preview endpoints. The app does not mirror the full content locally and does not upload, edit, or delete knowledge-base documents.
 
 ## Memory and daily diaries: keep what matters from each day
 
@@ -174,7 +184,7 @@ The Android manifest **does not request Health Connect permissions**, and the ph
    - The instance must be deployed at the domain root. Sub-paths such as `https://example.com/octop` are rejected.
 4. Sign in and use the four bottom tabs: Conversations, Today, Tasks, and Memory.
 
-The app remembers the address and session. The connection page lets you change the instance or enable **Allow plain HTTP** for a trusted intranet (off by default). Settings lets you review role cards and expert bindings, and sign out.
+The app remembers the address and session. The connection page lets you change the instance or enable **Allow plain HTTP** for a trusted intranet (off by default). Settings lets you review role cards and expert bindings, browse artifacts, knowledge bases, and token usage under Content, and sign out.
 
 Long-press the launcher icon to start a new task, record a voice note, or take a photo. When another app shares content to Octop, choose either **Ask the agent** or **Save to inbox**.
 
@@ -332,7 +342,8 @@ The repository uses CodeGraph's tree-sitter symbol graph as its code map. The 20
 | Code area | Responsibility |
 |-----------|----------------|
 | `app/.../ui/chat` | Router main conversation, plan cards, task approvals, streaming messages, HITL, attachments, artifact preview and sharing |
-| `app/.../ui/workbench` | Today, task center, plan/task state, artifact workbench, memory, connected apps, and mobile data |
+| `app/.../ui/workbench` | Today, task center, plan/task state, memory, connected apps, and mobile data |
+| `app/.../ui/settings` | Settings groups, artifacts, knowledge bases, token usage, and role cards |
 | `app/.../data/remote`, `data/ws` | REST, WebSocket, SSE, DTOs, and protocol events |
 | `app/.../data/repo`, `data/db` | Room mirror, history paging, message merging, and local state |
 | `app/.../data/mobile` | Calendar, health, notifications, SMS, files, and other source adapters plus WorkManager |

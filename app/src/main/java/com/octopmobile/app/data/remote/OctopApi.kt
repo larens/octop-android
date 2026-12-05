@@ -26,6 +26,9 @@ import com.octopmobile.app.data.remote.dto.InterestMonitorCreateBody
 import com.octopmobile.app.data.remote.dto.InterestMonitorDto
 import com.octopmobile.app.data.remote.dto.InterestMonitorPatchBody
 import com.octopmobile.app.data.remote.dto.InterestMonitorRunResponse
+import com.octopmobile.app.data.remote.dto.KnowledgeBaseDto
+import com.octopmobile.app.data.remote.dto.KnowledgeDocumentDto
+import com.octopmobile.app.data.remote.dto.KnowledgePreviewDto
 import com.octopmobile.app.data.remote.dto.MobileIngestBatchBody
 import com.octopmobile.app.data.remote.dto.MobileIngestBatchResponse
 import com.octopmobile.app.data.remote.dto.PlanAssignmentBody
@@ -46,6 +49,7 @@ import com.octopmobile.app.data.remote.dto.TodayGoalCreateBody
 import com.octopmobile.app.data.remote.dto.TodayGoalDto
 import com.octopmobile.app.data.remote.dto.TodayGoalPatchBody
 import com.octopmobile.app.data.remote.dto.TrajectoryHistoryDto
+import com.octopmobile.app.data.remote.dto.UsageSummaryDto
 import com.octopmobile.app.data.remote.dto.TaskApprovalDecisionBody
 import com.octopmobile.app.data.remote.dto.TaskApprovalDto
 import com.octopmobile.app.data.remote.dto.TaskApprovalDecisionDto
@@ -146,6 +150,62 @@ class OctopApi(
         execute(
             request = Request.Builder().url(url(API, CONNECTOR_INSTANCES)).build(),
             deserializer = ListSerializer(ConnectorInstanceDto.serializer()),
+        )
+
+    /** 当前用户指定时间范围内的 Token 用量；[granularity] 决定 buckets 的分组方式。 */
+    suspend fun usageSummary(
+        window: String,
+        granularity: String,
+    ): ApiResult<UsageSummaryDto> =
+        execute(
+            request = Request.Builder()
+                .url(
+                    url(API, USAGE, SUMMARY)
+                        .newBuilder()
+                        .addQueryParameter("window", window)
+                        .addQueryParameter("granularity", granularity)
+                        .build(),
+                )
+                .build(),
+            deserializer = UsageSummaryDto.serializer(),
+        )
+
+    /** 当前用户可见的知识库。 */
+    suspend fun knowledgeBases(): ApiResult<List<KnowledgeBaseDto>> =
+        execute(
+            request = Request.Builder().url(url(API, KNOWLEDGE_BASES)).build(),
+            deserializer = ListSerializer(KnowledgeBaseDto.serializer()),
+        )
+
+    /** 指定目录下的直接子项；[prefix] 为空时返回知识库根目录。 */
+    suspend fun knowledgeDocuments(
+        kbId: String,
+        prefix: String? = null,
+    ): ApiResult<List<KnowledgeDocumentDto>> =
+        execute(
+            request = Request.Builder()
+                .url(
+                    url(API, KNOWLEDGE_BASES, kbId, DOCUMENTS)
+                        .newBuilder()
+                        .apply {
+                            if (!prefix.isNullOrBlank()) addQueryParameter("prefix", prefix)
+                        }
+                        .build(),
+                )
+                .build(),
+            deserializer = ListSerializer(KnowledgeDocumentDto.serializer()),
+        )
+
+    /** 读取文档抽取后的文本，用于移动端只读预览。 */
+    suspend fun knowledgeDocumentPreview(
+        kbId: String,
+        docId: String,
+    ): ApiResult<KnowledgePreviewDto> =
+        execute(
+            request = Request.Builder()
+                .url(url(API, KNOWLEDGE_BASES, kbId, DOCUMENTS, docId, PREVIEW))
+                .build(),
+            deserializer = KnowledgePreviewDto.serializer(),
         )
 
     suspend fun threads(agentId: String, limit: Int = DEFAULT_PAGE_SIZE): ApiResult<List<ThreadDto>> =
@@ -1167,6 +1227,11 @@ class OctopApi(
         private const val PROVIDERS = "providers"
         private const val CONNECTOR_INSTANCES = "connector-instances"
         private const val RESOLVED = "resolved"
+        private const val USAGE = "usage"
+        private const val SUMMARY = "summary"
+        private const val KNOWLEDGE_BASES = "knowledge-bases"
+        private const val DOCUMENTS = "documents"
+        private const val PREVIEW = "preview"
 
         private const val LOGIN = "login"
         private const val LOGOUT = "logout"
